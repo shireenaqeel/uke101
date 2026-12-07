@@ -8,6 +8,7 @@ from koa.pages import fx
 from koa.data.chords import CHORDS
 from koa.data.patterns import STRUMMING_PATTERNS, beat_labels, get_pattern
 from koa.metronome import interval_seconds
+from koa.ml.personal import pattern_item
 from koa.pages.common import clamp_bpm, page_header
 
 _CHORD_IDS = [c["id"] for c in CHORDS]
@@ -143,6 +144,7 @@ def build_arcade(pattern: str | None = None, bpm: str | None = None) -> None:
     def start_game() -> None:
         pattern = state["pattern"]
         bpm = bpm_slider.value
+        state["bpm"] = bpm
         loops = length_select.value
         state["engine"] = ArcadeEngine(note_times(pattern, bpm, loops))
         state["eighth"] = interval_seconds(bpm) / 2
@@ -189,7 +191,13 @@ def build_arcade(pattern: str | None = None, bpm: str | None = None) -> None:
             state["timer"] = None
         highlight(-1)
         eng = state["engine"]
-        db.record_arcade_score(state["pattern"]["id"], eng.score, eng.max_combo)
+        hits = eng.counts["perfect"] + eng.counts["good"]
+        db.record_arcade_score(
+            state["pattern"]["id"], eng.score, eng.max_combo,
+            bpm=int(state["bpm"]), hits=hits, notes=eng.total_notes,
+        )
+        if eng.total_notes:
+            db.log_event(pattern_item(state["pattern"]["id"]), hits / eng.total_notes, "arcade")
         fx.award("arcade_game")
         start_btn.set_text("Play again")
         start_btn.props("color=primary")

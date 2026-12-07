@@ -117,6 +117,35 @@ def init_db() -> None:
             )
             """
         )
+        # Practice history the personal models learn from (see koa.ml).
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS practice_events (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                item       TEXT NOT NULL,
+                outcome    REAL NOT NULL,
+                source     TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            )
+            """
+        )
+        # 12-bin chroma features of the learner's own recordings (never raw audio).
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS ear_samples (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                chord      TEXT NOT NULL,
+                chroma     TEXT NOT NULL,
+                predicted  TEXT,
+                confidence REAL,
+                source     TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            )
+            """
+        )
+        # Columns added after the first release; older databases get them here.
+        _add_missing_columns(conn, "arcade_scores", {"bpm": "INTEGER", "hits": "INTEGER", "notes": "INTEGER"})
+        _add_missing_columns(conn, "switch_scores", {"bpm": "INTEGER"})
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS plan_tasks (
@@ -128,6 +157,13 @@ def init_db() -> None:
             )
             """
         )
+
+
+def _add_missing_columns(conn: sqlite3.Connection, table: str, columns: dict[str, str]) -> None:
+    existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+    for name, sql_type in columns.items():
+        if name not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {sql_type}")
 
 
 def mark_learned(chord_id: str) -> None:
@@ -156,12 +192,26 @@ def get_learned() -> set[str]:
         return {row["chord_id"] for row in rows}
 
 
-def record_switch_score(drill_key: str, switches: int, duration_seconds: float) -> None:
+def record_switch_score(
+    drill_key: str, switches: int, duration_seconds: float, bpm: int | None = None
+) -> None:
     with _connect() as conn:
         conn.execute(
-            "INSERT INTO switch_scores (drill_key, switches, duration_seconds) VALUES (?, ?, ?)",
-            (drill_key, switches, duration_seconds),
+            "INSERT INTO switch_scores (drill_key, switches, duration_seconds, bpm) VALUES (?, ?, ?, ?)",
+            (drill_key, switches, duration_seconds, bpm),
         )
+
+
+def get_switch_sessions(drill_key: str | None = None) -> list[dict]:
+    """Every switch drill session, oldest first (optionally for one drill)."""
+    sql = "SELECT drill_key, switches, duration_seconds, bpm, recorded_at FROM switch_scores"
+    args: tuple = ()
+    if drill_key is not None:
+        sql += " WHERE drill_key = ?"
+        args = (drill_key,)
+    with _connect() as conn:
+        rows = conn.execute(sql + " ORDER BY id", args).fetchall()
+        return [dict(row) for row in rows]
 
 
 def get_switch_best(drill_key: str) -> int | None:
@@ -194,12 +244,33 @@ def get_switch_bests() -> dict[str, int]:
         return {row["drill_key"]: row["best"] for row in rows}
 
 
-def record_arcade_score(pattern_id: str, score: int, max_combo: int) -> None:
+def record_arcade_score(
+    pattern_id: str,
+    score: int,
+    max_combo: int,
+    bpm: int | None = None,
+    hits: int | None = None,
+    notes: int | None = None,
+) -> None:
     with _connect() as conn:
         conn.execute(
-            "INSERT INTO arcade_scores (pattern_id, score, max_combo) VALUES (?, ?, ?)",
-            (pattern_id, score, max_combo),
+            "INSERT INTO arcade_scores (pattern_id, score, max_combo, bpm, hits, notes) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (pattern_id, score, max_combo, bpm, hits, notes),
         )
+
+
+def get_arcade_sessions(pattern_id: str | None = None) -> list[dict]:
+    """Arcade rounds that recorded tempo and hit counts, oldest first."""
+    sql = ("SELECT pattern_id, bpm, hits, notes, recorded_at FROM arcade_scores "
+           "WHERE bpm IS NOT NULL AND notes > 0")
+    args: tuple = ()
+    if pattern_id is not None:
+        sql += " AND pattern_id = ?"
+        args = (pattern_id,)
+    with _connect() as conn:
+        rows = conn.execute(sql + " ORDER BY id", args).fetchall()
+        return [dict(row) for row in rows]
 
 
 def get_arcade_best(pattern_id: str) -> int | None:
@@ -329,6 +400,7 @@ def _plan_row(row: sqlite3.Row) -> dict:
         "title": row["title"],
         "start_date": row["start_date"],
         "active": bool(row["active"]),
+        "created_at": row["created_at"],
         "worlds": data["worlds"],
         "days": data["days"],
     }
@@ -400,3 +472,68 @@ def get_done_tasks(plan_id: int) -> set[tuple[int, int]]:
         ).fetchall()
         return {(row["day"], row["task"]) for row in rows}
 
+
+def get_task_times(plan_id: int) -> dict[tuple[int, int], str]:
+    """When each finished task was ticked (UTC, SQLite datetime format)."""
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT day, task, done_at FROM plan_tasks WHERE plan_id = ?", (plan_id,)
+        ).fetchall()
+        return {(row["day"], row["task"]): row["done_at"] for row in rows}
+
+
+def log_event(item: str, outcome: float, source: str) -> None:
+    """One practice observation: ``item`` (e.g. ``chord:F``) scored 0..1."""
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO practice_events (item, outcome, source) VALUES (?, ?, ?)",
+            (item, float(max(0.0, min(1.0, outcome))), source),
+        )
+
+
+def get_events() -> list[dict]:
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT item, outcome, source, created_at FROM practice_events ORDER BY id"
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
+def add_ear_sample(chord: str, chroma, predicted: str | None, confidence: float | None,
+                   source: str) -> None:
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO ear_samples (chord, chroma, predicted, confidence, source) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (chord, json.dumps([round(float(v), 6) for v in chroma]), predicted, confidence, source),
+        )
+
+
+def get_ear_samples(source: str | None = None) -> list[dict]:
+    sql = "SELECT chord, chroma, predicted, confidence, source, created_at FROM ear_samples"
+    args: tuple = ()
+    if source is not None:
+        sql += " WHERE source = ?"
+        args = (source,)
+    with _connect() as conn:
+        rows = conn.execute(sql + " ORDER BY id", args).fetchall()
+        out = []
+        for row in rows:
+            item = dict(row)
+            item["chroma"] = json.loads(item["chroma"])
+            out.append(item)
+        return out
+
+
+def delete_ear_samples(source: str) -> None:
+    with _connect() as conn:
+        conn.execute("DELETE FROM ear_samples WHERE source = ?", (source,))
+
+
+def delete_last_ear_sample(source: str) -> None:
+    with _connect() as conn:
+        conn.execute(
+            "DELETE FROM ear_samples WHERE id = "
+            "(SELECT MAX(id) FROM ear_samples WHERE source = ?)",
+            (source,),
+        )

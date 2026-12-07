@@ -63,6 +63,9 @@ def learn(chord: str) -> dict:
 def switch(a: str, b: str, target: int, bpm: int = 60) -> dict:
     return {
         "kind": "switch",
+        "chords": [a, b],
+        "target": target,
+        "bpm": bpm,
         "label": f"Switch {a} ↔ {b}",
         "detail": f"One-minute drill at {bpm} BPM. Aim for {target} clean switches — "
                   "only count a switch when every string rings.",
@@ -75,6 +78,9 @@ def loop(chords: list[str], target: int, bpm: int = 60) -> dict:
     name = " – ".join(chords)
     return {
         "kind": "switch",
+        "chords": list(chords),
+        "target": target,
+        "bpm": bpm,
         "label": f"Chord loop {name}",
         "detail": f"Cycle through the loop at {bpm} BPM. Aim for {target} clean changes.",
         "minutes": 3,
@@ -86,6 +92,9 @@ def strum(pattern_id: str, chord: str, bpm: int, minutes: int = 3) -> dict:
     name = PATTERNS_BY_ID[pattern_id]["name"]
     return {
         "kind": "strum",
+        "pattern": pattern_id,
+        "chord": chord,
+        "bpm": bpm,
         "label": f"{name} on {chord} at {bpm} BPM",
         "detail": "Keep your strumming hand moving down-up like a pendulum even on "
                   "rests — just miss the strings on the silent strokes.",
@@ -98,6 +107,9 @@ def arcade(pattern_id: str, bpm: int, accuracy: int = 80) -> dict:
     name = PATTERNS_BY_ID[pattern_id]["name"]
     return {
         "kind": "arcade",
+        "pattern": pattern_id,
+        "bpm": bpm,
+        "accuracy": accuracy,
         "label": f"Arcade: {name} at {bpm} BPM",
         "detail": f"Play a round and aim for {accuracy}%+ accuracy. Missed it? Lower "
                   "the tempo by 10 and try again.",
@@ -111,6 +123,8 @@ def song(song_id: str, bpm: int, times: int = 2) -> dict:
     full = bpm >= s["tempo"]
     return {
         "kind": "song",
+        "song": song_id,
+        "bpm": bpm,
         "label": f"Play {s['title']} at {bpm} BPM" + (" (full speed)" if full else ""),
         "detail": f"Play along {times}× with the scrolling chords. Keep strumming through "
                   "a fumbled change — the beat matters more than the perfect chord.",
@@ -126,6 +140,17 @@ def ear() -> dict:
         "detail": "Play each chord you know and check the app recognises it. A wrong "
                   "guess usually means a muted or buzzing string.",
         "minutes": 4,
+        "link": "/listen",
+    }
+
+
+def calibrate() -> dict:
+    return {
+        "kind": "ear",
+        "label": "Teach the app your ukulele",
+        "detail": "In the Ear Trainer, run the calibration: three takes of each chord you know. "
+                  "The recogniser retrains on your instrument and shows its real accuracy.",
+        "minutes": 5,
         "link": "/listen",
     }
 
@@ -153,6 +178,7 @@ def compose() -> dict:
 def review(chords: list[str]) -> dict:
     return {
         "kind": "review",
+        "chords": list(chords),
         "label": f"Warm-up: {', '.join(chords)}",
         "detail": "Form each chord from memory, strum it 4 times, then check the "
                   "diagram. Lift and re-place your fingers each time.",
@@ -219,7 +245,7 @@ LESSONS = [
     _lesson(1, "Listen to yourself",
             "Record a short strum on your phone and listen back. Buzzing is easier to "
             "hear from the outside.",
-            [tune(), ear(), switch("G", "C", 14, 60), strum("island", "Am", 70)]),
+            [tune(), calibrate(), ear(), switch("G", "C", 14, 60), strum("island", "Am", 70)]),
     _lesson(1, "When the Saints",
             "Keep your eyes one chord ahead on the chart, like reading a road sign early.",
             [tune(), song("saints", 75), arcade("island", 60)]),

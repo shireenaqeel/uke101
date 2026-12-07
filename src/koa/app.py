@@ -94,10 +94,11 @@ def dashboard() -> None:
 
 def main() -> None:
     db.init_db()
-    # Warm the chord recognizer so the first Ear Trainer check isn't slow.
-    from koa.ml.recognition import get_recognizer
+    # Train the chord recogniser up front (including the learner's calibration
+    # recordings, if any) so the first mic check isn't slow.
+    from koa.ml import ear_profile
 
-    get_recognizer()
+    ear_profile.apply()
     ui.run(title="Ukoala — Ukulele Learning", reload=False)
 
 

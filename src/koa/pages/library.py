@@ -6,6 +6,7 @@ from koa.audio import synth
 from koa.pages import fx
 from koa.data.chords import CHORDS, fingering_text, get_chord
 from koa.fretboard import render_fretboard
+from koa.ml.personal import chord_item
 from koa.pages.common import page_header
 
 _DIFFICULTY_COLORS = {"easy": "green", "medium": "amber", "hard": "red"}
@@ -64,6 +65,7 @@ def build_library() -> None:
                 newly = chord_id not in db.get_learned()
                 db.mark_learned(chord_id)
                 if newly:
+                    db.log_event(chord_item(chord_id), 1.0, "library")
                     fx.award("chord_learned")
             else:
                 db.unmark_learned(chord_id)

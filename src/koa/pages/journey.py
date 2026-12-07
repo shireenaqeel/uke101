@@ -14,10 +14,14 @@ from nicegui import ui
 from koa import db, gamification, lessons
 from koa.data import curriculum
 from koa.data.songs import SONGS, SONGS_BY_ID
+from koa.ml import personal
 from koa.pages import fx
 from koa.pages.common import page_header
+from koa.pages.insights import coach_pick_card, insights_panel
 from koa.pages.mascot import koala_svg
+from koa.pages.mic import record_chord
 
+MIC_PASS_CONFIDENCE = 0.45
 MAP_WIDTH = 420
 NODE_GAP = 104
 BANNER_HEIGHT = 96
@@ -57,6 +61,8 @@ _CSS = """
 .jr-tip { background: #EEF1F3; border-radius: 14px; padding: 10px 14px; }
 .jr-task-done .jr-task-label { text-decoration: line-through; opacity: .55; }
 .jr-plan-card { cursor: pointer; }
+.jr-tuned { font-size: 11px; color: #4E6E8E; background: rgba(78,110,142,.10);
+  border-radius: 8px; padding: 2px 8px; margin-top: 2px; }
 """ % {"w": MAP_WIDTH}
 
 
@@ -140,13 +146,20 @@ def _complete_day(plan: dict, day_index: int) -> None:
         ui.notify(f"Level {day_index + 1} cleared! 🌟", position="top", type="positive")
 
 
-def day_panel(plan: dict, day_index: int, editable: bool, on_change) -> None:
-    """A day's tip and tasks. Ticks persist immediately; a finished day is sealed."""
+def day_panel(plan: dict, day_index: int, editable: bool, on_change, models: dict | None = None) -> None:
+    """A day's tip and tasks. Ticks persist immediately; a finished day is sealed.
+
+    With ``models``, the open day's tasks are shown tuned to the learner (tempo
+    and targets); the stored plan itself never changes.
+    """
     days = plan["days"]
     day = days[day_index]
+    if models is not None and editable:
+        day = personal.personalize_day(day, models)
     done = db.get_done_tasks(plan["id"])
     sealed = lessons.is_day_done(days, done, day_index)
     minutes = sum(t["minutes"] for t in day["tasks"])
+    mic_logged: set[int] = set()
 
     with ui.row().classes("w-full items-center justify-between gap-2"):
         with ui.column().classes("gap-0"):
@@ -174,15 +187,26 @@ def day_panel(plan: dict, day_index: int, editable: bool, on_change) -> None:
                     "jr-task-label font-semibold"
                 )
                 ui.label(task["detail"]).classes("text-xs text-gray-500")
+                if task.get("tuned") and editable and not sealed:
+                    ui.label(f"🧠 {task['tuned']}").classes("jr-tuned")
+            if task["kind"] == "learn" and editable and not sealed and not is_done:
+                ui.button(icon="mic", on_click=lambda i=t_index, t=task, b=box: mic_check(i, t, b)).props(
+                    "dense round flat color=primary size=sm"
+                ).tooltip(f"Play {task['chord']} and let the app check it")
             if task["link"] and editable:
                 ui.button("Go", icon="play_arrow",
                           on_click=lambda link=task["link"]: ui.navigate.to(link)).props(
                     "dense unelevated color=primary size=sm"
                 )
 
-        def toggled(e, t=t_index, r=row) -> None:
+        def toggled(e, t=t_index, r=row, task=task) -> None:
             db.set_task_done(plan["id"], day_index, t, bool(e.value))
             if e.value:
+                # A self-reported tick on a chord task is a (weak) memory signal;
+                # a mic check already logged a measured one.
+                if task["kind"] in ("learn", "review") and t not in mic_logged:
+                    for chord in task.get("chords") or [task.get("chord")]:
+                        db.log_event(personal.chord_item(chord), 1.0, "journey")
                 r.classes(add="jr-task-done")
             else:
                 r.classes(remove="jr-task-done")
@@ -192,6 +216,25 @@ def day_panel(plan: dict, day_index: int, editable: bool, on_change) -> None:
             on_change()
 
         box.on_value_change(toggled)
+
+    async def mic_check(t_index: int, task: dict, box) -> None:
+        chord = task["chord"]
+        ui.notify(f"Listening… strum {chord} now 🎤", position="top", timeout=1800)
+        result = await record_chord()
+        if "error" in result:
+            ui.notify(result["error"], type="warning")
+            return
+        heard, conf = result["chord"], result["confidence"]
+        db.add_ear_sample(chord, result["chroma"], heard, conf, "check")
+        ok = heard == chord and conf >= MIC_PASS_CONFIDENCE
+        db.log_event(personal.chord_item(chord), 1.0 if ok else 0.0, "journey-mic")
+        if ok:
+            mic_logged.add(t_index)
+            ui.notify(f"Heard a clean {chord} ({conf:.0%} sure) — ticked ✓", type="positive")
+            box.value = True
+        else:
+            ui.notify(f"Sounded like {heard} ({conf:.0%}). Check each string rings, then try again.",
+                      type="warning", timeout=4000)
 
     if sealed:
         ui.label("✅ Level cleared").classes("text-positive font-semibold")
@@ -212,6 +255,8 @@ def build_journey() -> None:
         return
 
     today = date.today().isoformat()
+    models = {"value": personal.load_models()}
+    _sync_auto_ticks(plan, models["value"])
 
     @ui.refreshable
     def header() -> None:
@@ -264,7 +309,8 @@ def build_journey() -> None:
                 )
                 return
             ui.label("🎯 Today's quest").classes("text-sm font-bold text-primary uppercase")
-            day_panel(plan, progress["current"], True, refresh_all)
+            day_panel(plan, progress["current"], True, refresh_all, models["value"])
+        coach_pick_card(models["value"])
 
     @ui.refreshable
     def world_map() -> None:
@@ -340,6 +386,7 @@ def build_journey() -> None:
         dialog.open()
 
     def refresh_all() -> None:
+        models["value"] = personal.load_models()
         header.refresh()
         quest.refresh()
         world_map.refresh()
@@ -354,6 +401,7 @@ def build_journey() -> None:
                 "position:sticky;top:72px"
             ):
                 quest()
+                insights_panel(models["value"])
 
     current = lessons.plan_progress(plan["days"], db.get_done_tasks(plan["id"]))["current"]
     if current is not None:
@@ -361,6 +409,37 @@ def build_journey() -> None:
             f"document.querySelector('.jr-node-{current}')?.scrollIntoView("
             "{behavior:'smooth', block:'center'})"
         ), once=True)
+
+
+def _day_started_at(plan: dict, day_index: int) -> str:
+    """When a day became the current one: the last tick of the day before it."""
+    if day_index == 0:
+        return plan["created_at"]
+    times = db.get_task_times(plan["id"])
+    previous = [at for (d, _), at in times.items() if d == day_index - 1]
+    return max(previous) if previous else plan["created_at"]
+
+
+def _sync_auto_ticks(plan: dict, models: dict) -> None:
+    """Tick switch/arcade tasks already achieved in the trainers since the day opened."""
+    done = db.get_done_tasks(plan["id"])
+    current = lessons.plan_progress(plan["days"], done)["current"]
+    if current is None:
+        return
+    day = personal.personalize_day(plan["days"][current], models)
+    achieved = personal.auto_ticks(
+        day["tasks"], db.get_switch_sessions(), db.get_arcade_sessions(),
+        since=_day_started_at(plan, current),
+    )
+    fresh = [i for i in achieved if (current, i) not in done]
+    for i in fresh:
+        db.set_task_done(plan["id"], current, i)
+    if fresh:
+        names = ", ".join(day["tasks"][i]["label"] for i in fresh)
+        ui.notify(f"Auto-checked from your results: {names} ✓", type="positive",
+                  position="top", timeout=4000)
+        if lessons.is_day_done(plan["days"], db.get_done_tasks(plan["id"]), current):
+            _complete_day(plan, current)
 
 
 def _empty_state() -> None:

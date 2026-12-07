@@ -10,6 +10,7 @@ from koa.data.chords import CHORDS, get_chord
 from koa.data.drills import DRILLS, drill_key
 from koa.fretboard import render_fretboard
 from koa.metronome import interval_seconds, switches_per_minute
+from koa.ml.personal import change_item, chord_item, switch_outcome
 from koa.pages.common import clamp_bpm, page_header
 
 _CHORD_IDS = [c["id"] for c in CHORDS]
@@ -188,7 +189,12 @@ def build_switching(
         stop_timers()
         elapsed = min(time.time() - state["start"], state["duration"])
         count = state["count"]
-        db.record_switch_score(drill_key(state["chords"]), count, elapsed)
+        key = drill_key(state["chords"])
+        outcome = switch_outcome(db.get_switch_sessions(key), count, elapsed)
+        db.record_switch_score(key, count, elapsed, bpm=int(bpm_slider.value))
+        db.log_event(change_item(state["chords"]), outcome, "switch")
+        for chord_id in set(state["chords"]):
+            db.log_event(chord_item(chord_id), outcome, "switch")
         fx.award("switch_drill")
         spm = switches_per_minute(count, elapsed)
         result.text = f"{count} clean switches in {elapsed:0.0f}s  (≈ {spm:0.0f} / min)"

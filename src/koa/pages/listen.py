@@ -1,46 +1,16 @@
-import base64
-import json
-
-import numpy as np
 from nicegui import ui
 
+from koa import db
 from koa.data.chords import CHORDS, get_chord
-from koa.pages import fx
 from koa.fretboard import render_fretboard
-from koa.ml.recognition import get_recognizer
+from koa.ml import ear_profile
+from koa.ml.personal import chord_item
+from koa.pages import fx
 from koa.pages.common import page_header
+from koa.pages.mic import record_chord
 
 _CHORD_IDS = [c["id"] for c in CHORDS]
-
-# Records ~1.6s of mic audio, decodes it to PCM in the browser, decimates to
-# ~16 kHz, and returns the Float32 samples as base64 so Python can run chroma.
-_RECORD_JS = """
-return (async () => {
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({audio: true});
-    const rec = new MediaRecorder(stream);
-    const chunks = [];
-    rec.ondataavailable = e => chunks.push(e.data);
-    rec.start();
-    await new Promise(r => setTimeout(r, 1600));
-    await new Promise(r => { rec.onstop = r; rec.stop(); });
-    stream.getTracks().forEach(t => t.stop());
-    const buf = await (new Blob(chunks)).arrayBuffer();
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const audio = await ctx.decodeAudioData(buf);
-    const data = audio.getChannelData(0);
-    const ratio = Math.max(1, Math.floor(audio.sampleRate / 16000));
-    const out = new Float32Array(Math.floor(data.length / ratio));
-    for (let i = 0; i < out.length; i++) out[i] = data[i * ratio];
-    const bytes = new Uint8Array(out.buffer);
-    let bin = '';
-    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-    return JSON.stringify({sr: Math.floor(audio.sampleRate / ratio), b64: btoa(bin)});
-  } catch (e) {
-    return JSON.stringify({error: String(e)});
-  }
-})();
-"""
+TAKES_PER_CHORD = 3
 
 
 def build_listen() -> None:
@@ -73,6 +43,8 @@ def build_listen() -> None:
                 heard = ui.label("").classes("text-4xl font-bold")
                 verdict = ui.label("").classes("text-lg font-semibold h-7")
 
+        calibration_card()
+
     def on_target(e) -> None:
         state["target"] = e.value
         diagram.set_content(render_fretboard(get_chord(e.value)))
@@ -87,30 +59,115 @@ def build_listen() -> None:
         status.text = "Listening… strum the chord now"
         heard.text = ""
         verdict.text = ""
-        try:
-            raw = await ui.run_javascript(_RECORD_JS, timeout=12.0)
-        except Exception:
-            status.text = "Couldn't reach the microphone. Try again."
-            record_btn.enable()
-            return
+        result = await record_chord()
         record_btn.enable()
-        status.text = ""
-
-        data = json.loads(raw) if raw else {}
-        if not raw or data.get("error"):
-            status.text = "Microphone blocked or unavailable — check browser permissions."
+        status.text = result.get("error", "")
+        if "error" in result:
             return
-        samples = np.frombuffer(base64.b64decode(data["b64"]), dtype=np.float32)
-        if samples.size < 512:
-            status.text = "That was too quiet — play a bit louder and try again."
-            return
-
-        pred, conf = get_recognizer().predict_samples(samples, int(data["sr"]))
+        pred, conf = result["chord"], result["confidence"]
+        target = state["target"]
+        db.add_ear_sample(target, result["chroma"], pred, conf, "check")
+        db.log_event(chord_item(target), 1.0 if pred == target else 0.0, "ear")
         heard.text = pred
-        if pred == state["target"]:
+        if pred == target:
             verdict.text = f"Correct! ({conf * 100:0.0f}% sure)"
             verdict.style("color: #16a34a")
             fx.award("ear_practice")
         else:
-            verdict.text = f"Sounded like {pred} — aim for {state['target']}"
+            verdict.text = f"Sounded like {pred} — aim for {target}"
             verdict.style("color: #dc2626")
+
+
+def calibration_card() -> None:
+    """Record a few labelled takes per chord so the recogniser learns this ukulele."""
+    learned = [c for c in _CHORD_IDS if c in db.get_learned()]
+    default = learned or ["C", "Am", "F", "G7"]
+    state = {"queue": [], "index": 0}
+
+    with ui.card().classes("w-full gap-3 p-5 mt-4"):
+        ui.label("🧠 Teach Ukoala your ukulele").classes("text-xl font-bold")
+        ui.label(
+            "The recogniser was trained on synthetic chords. Play each chord a few times on your "
+            "own uke and it retrains on your instrument, room and mic — then reports how accurate "
+            "it is on your real recordings (tested on takes it didn't train on). Only a 12-number "
+            "summary of each take is stored, never the audio."
+        ).classes("text-sm text-gray-500")
+        report_box = ui.column().classes("gap-1")
+        chord_pick = ui.select(_CHORD_IDS, value=default, multiple=True,
+                               label="Chords to record").props("use-chips dense").classes("w-full")
+        with ui.row().classes("items-center gap-4"):
+            start_btn = ui.button("Start calibration", icon="tune", on_click=lambda: start())
+            reset_btn = ui.button("Reset", on_click=lambda: reset()).props("flat color=negative")
+        session = ui.column().classes("items-center gap-2 w-full")
+
+    def show_report() -> None:
+        report_box.clear()
+        rep = ear_profile.report()
+        with report_box:
+            if rep["n"] < ear_profile.MIN_SAMPLES:
+                ui.label(f"{rep['n']} takes recorded so far — the model personalises from "
+                         f"{ear_profile.MIN_SAMPLES}.").classes("text-sm")
+                return
+            ui.label(
+                f"On your {rep['n']} recordings ({', '.join(rep['chords'])}): "
+                f"synthetic-only model {rep['baseline']:.0%} → personalised {rep['personal']:.0%}"
+            ).classes("text-sm font-semibold")
+            ui.label("Personalised score is cross-validated: each take is judged by a model "
+                     "trained without it.").classes("text-xs text-gray-400")
+
+    def start() -> None:
+        chords = chord_pick.value or default
+        state["queue"] = [(c, t) for c in chords for t in range(TAKES_PER_CHORD)]
+        state["index"] = 0
+        render_step()
+
+    def render_step(note: str = "") -> None:
+        session.clear()
+        with session:
+            if state["index"] >= len(state["queue"]):
+                ui.label("All takes recorded — retraining…").classes("font-semibold")
+                ear_profile.apply()
+                show_report()
+                ui.notify("Your ear model is personalised 🎉", type="positive")
+                return
+            chord, take = state["queue"][state["index"]]
+            ui.label(f"Play {chord} — take {take + 1} of {TAKES_PER_CHORD}  "
+                     f"({state['index'] + 1}/{len(state['queue'])})").classes("text-lg font-bold")
+            ui.html(render_fretboard(get_chord(chord)))
+            if note:
+                ui.label(note).classes("text-sm text-gray-500")
+            with ui.row().classes("gap-2"):
+                btn = ui.button("Record take", icon="mic")
+                ui.button("Discard last", on_click=discard).props("flat").set_visibility(
+                    state["index"] > 0
+                )
+
+            async def take_it() -> None:
+                btn.disable()
+                result = await record_chord()
+                if "error" in result:
+                    btn.enable()
+                    render_step(result["error"])
+                    return
+                db.add_ear_sample(chord, result["chroma"], result["chord"], result["confidence"],
+                                  "calibration")
+                state["index"] += 1
+                render_step(f"Saved. Current model heard {result['chord']} "
+                            f"({result['confidence']:.0%}). If a string buzzed, discard and redo.")
+
+            btn.on_click(take_it)
+
+    def discard() -> None:
+        if state["index"] > 0:
+            db.delete_last_ear_sample("calibration")
+            state["index"] -= 1
+            render_step("Last take discarded.")
+
+    def reset() -> None:
+        db.delete_ear_samples("calibration")
+        ear_profile.apply()
+        session.clear()
+        show_report()
+        ui.notify("Calibration cleared — back to the synthetic-only model.")
+
+    show_report()

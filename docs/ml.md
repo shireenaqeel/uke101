@@ -12,7 +12,8 @@ scikit-learn for the chord classifier) under `src/koa/ml/`.
 | Memory model (HLR) | `ml/memory.py` | Practice event log | Coach's pick review, memory strength |
 | Chord recogniser | `ml/recognition.py` | Synthetic chords + the learner's calibration takes | Ear Trainer, mic-checked Journey tasks |
 
-`ml/adaptive.py` (the Coach page) is rule-based and is not one of the models.
+`ml/personal.py` connects these models to the Journey. `ml/adaptive.py` (the
+Coach page) is rule-based and is not one of the models.
 
 ## Tempo model: Bayesian logistic regression
 
@@ -67,11 +68,12 @@ after `t` days is `2^(−t/h)`.
 Logistic regression on 12-bin chroma, blended with exact chord templates.
 Originally it was trained only on synthetic audio.
 
-- **Calibration:** the learner's own labelled takes (3 per chord) are added
-  to training with 5× weight.
+- **Calibration** (Ear Trainer → *Teach Ukoala your ukulele*): the learner
+  records 3 takes per chord. These are added to training with 5× weight.
 - **Evaluation:** 5-fold cross-validation on the learner's own recordings
   compares the synthetic-only model with the personalised one. Every clip is
-  judged by a model that did not train on it.
+  judged by a model that did not train on it. Both numbers are shown in the
+  app.
 - Only the 12-number chroma of each take is stored, never audio.
 
 ## Honest limits

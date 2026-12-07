@@ -18,6 +18,7 @@ Each phase is a shippable checkpoint. We confirm a phase works before starting t
 | 9 | Adaptive Difficulty (ML, no audio) | ✅ done |
 | 10 | Mic-Based Chord Recognition (ML, audio pipeline) | ✅ done |
 | 11 | Journey: 30/45-day lesson plans, song quests, 2D world map | ✅ done |
+| 12 | Smart Journey: personal tempo / learning-curve / memory models, personalised ear model, auto-checked tasks | ✅ done |
 
 **MVP = Phases 1–3** (Definition of Done in the project spec, Section 8) — ✅ **complete**. Phases 4–10 make it "the full thing." Phase 11 turns the toolbox into a guided daily course.
 
