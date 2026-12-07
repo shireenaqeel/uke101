@@ -5,6 +5,7 @@ from koa.pages.theme import apply_theme
 
 _NAV = [
     ("Home", "/"),
+    ("Journey", "/journey"),
     ("Chords", "/library"),
     ("Coach", "/coach"),
     ("Switching", "/switching"),
@@ -16,6 +17,15 @@ _NAV = [
     ("Notation", "/notation"),
     ("Dashboard", "/dashboard"),
 ]
+
+
+def clamp_bpm(value, low: int, high: int, default: int) -> int:
+    """Tempo from a URL parameter, falling back to ``default`` and kept in range."""
+    try:
+        bpm = int(value)
+    except (TypeError, ValueError):
+        return default
+    return max(low, min(high, bpm))
 
 
 def page_header(active_path: str) -> None:

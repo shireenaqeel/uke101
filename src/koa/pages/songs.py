@@ -8,7 +8,7 @@ from koa.pages import fx
 from koa.data.chords import get_chord
 from koa.data.songs import cumulative_times, primary_line_chords
 from koa.fretboard import render_fretboard
-from koa.pages.common import page_header
+from koa.pages.common import clamp_bpm, page_header
 
 _DIFFICULTY_COLORS = {"easy": "green", "medium": "amber", "hard": "red"}
 
@@ -83,7 +83,7 @@ def _delete_song(song_id: str, title: str) -> None:
 # --------------------------------------------------------------------------- #
 # Song player
 # --------------------------------------------------------------------------- #
-def build_song_player(song_id: str) -> None:
+def build_song_player(song_id: str, bpm: str | None = None) -> None:
     page_header("/songs")
     song = songbook.get_song(song_id)
     if song is None:
@@ -161,7 +161,7 @@ def build_song_player(song_id: str) -> None:
                     )
                 with ui.column().classes("items-center gap-1 w-full"):
                     ui.label("Tempo").classes("text-xs text-gray-400")
-                    bpm_slider = ui.slider(min=50, max=160, value=song["tempo"]).props(
+                    bpm_slider = ui.slider(min=50, max=160, value=clamp_bpm(bpm, 50, 160, song["tempo"])).props(
                         "label-always"
                     ).classes("w-full")
                 complete_btn = ui.button(

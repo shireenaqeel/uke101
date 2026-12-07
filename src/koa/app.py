@@ -6,6 +6,7 @@ from koa.pages.coach import build_coach
 from koa.pages.composer import build_composer
 from koa.pages.dashboard import build_dashboard
 from koa.pages.home import build_home
+from koa.pages.journey import build_journey, build_plans
 from koa.pages.library import build_library
 from koa.pages.listen import build_listen
 from koa.pages.notation import build_notation_home, build_notation_practice
@@ -19,14 +20,26 @@ def index() -> None:
     build_home()
 
 
+@ui.page("/journey")
+def journey() -> None:
+    build_journey()
+
+
+@ui.page("/plans")
+def plans() -> None:
+    build_plans()
+
+
 @ui.page("/library")
 def library() -> None:
     build_library()
 
 
 @ui.page("/switching")
-def switching(a: str | None = None, b: str | None = None) -> None:
-    build_switching(a, b)
+def switching(
+    a: str | None = None, b: str | None = None, loop: str | None = None, bpm: str | None = None
+) -> None:
+    build_switching(a, b, loop, bpm)
 
 
 @ui.page("/coach")
@@ -35,13 +48,13 @@ def coach() -> None:
 
 
 @ui.page("/strumming")
-def strumming() -> None:
-    build_strumming()
+def strumming(pattern: str | None = None, chord: str | None = None, bpm: str | None = None) -> None:
+    build_strumming(pattern, chord, bpm)
 
 
 @ui.page("/arcade")
-def arcade() -> None:
-    build_arcade()
+def arcade(pattern: str | None = None, bpm: str | None = None) -> None:
+    build_arcade(pattern, bpm)
 
 
 @ui.page("/songs")
@@ -50,8 +63,8 @@ def songs() -> None:
 
 
 @ui.page("/song/{song_id}")
-def song_player(song_id: str) -> None:
-    build_song_player(song_id)
+def song_player(song_id: str, bpm: str | None = None) -> None:
+    build_song_player(song_id, bpm)
 
 
 @ui.page("/composer")

@@ -102,6 +102,32 @@ def init_db() -> None:
         conn.execute(
             "CREATE TABLE IF NOT EXISTS awarded_badges (badge_id TEXT PRIMARY KEY)"
         )
+        # A plan stores its generated days (JSON) so content edits never move
+        # lessons under someone mid-plan. Only one plan is active at a time.
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS plans (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                kind       TEXT NOT NULL,
+                title      TEXT NOT NULL,
+                start_date TEXT NOT NULL,
+                data       TEXT NOT NULL,
+                active     INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS plan_tasks (
+                plan_id INTEGER NOT NULL,
+                day     INTEGER NOT NULL,
+                task    INTEGER NOT NULL,
+                done_at TEXT NOT NULL DEFAULT (datetime('now')),
+                PRIMARY KEY (plan_id, day, task)
+            )
+            """
+        )
 
 
 def mark_learned(chord_id: str) -> None:
@@ -293,3 +319,84 @@ def add_awarded_badges(badge_ids) -> None:
             "INSERT OR IGNORE INTO awarded_badges (badge_id) VALUES (?)",
             [(bid,) for bid in badge_ids],
         )
+
+
+def _plan_row(row: sqlite3.Row) -> dict:
+    data = json.loads(row["data"])
+    return {
+        "id": row["id"],
+        "kind": row["kind"],
+        "title": row["title"],
+        "start_date": row["start_date"],
+        "active": bool(row["active"]),
+        "worlds": data["worlds"],
+        "days": data["days"],
+    }
+
+
+def create_plan(kind: str, title: str, start_date: str, worlds: list, days: list) -> int:
+    """Store a new plan and make it the active one."""
+    with _connect() as conn:
+        conn.execute("UPDATE plans SET active = 0")
+        cur = conn.execute(
+            "INSERT INTO plans (kind, title, start_date, data, active) VALUES (?, ?, ?, ?, 1)",
+            (kind, title, start_date, json.dumps({"worlds": worlds, "days": days})),
+        )
+        return cur.lastrowid
+
+
+def get_plan(plan_id: int) -> dict | None:
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM plans WHERE id = ?", (plan_id,)).fetchone()
+        return _plan_row(row) if row else None
+
+
+def get_active_plan() -> dict | None:
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM plans WHERE active = 1").fetchone()
+        return _plan_row(row) if row else None
+
+
+def get_plans() -> list[dict]:
+    with _connect() as conn:
+        rows = conn.execute("SELECT * FROM plans ORDER BY id DESC").fetchall()
+        return [_plan_row(row) for row in rows]
+
+
+def set_active_plan(plan_id: int) -> None:
+    with _connect() as conn:
+        conn.execute("UPDATE plans SET active = (id = ?)", (plan_id,))
+
+
+def set_plan_start(plan_id: int, start_date: str) -> None:
+    with _connect() as conn:
+        conn.execute("UPDATE plans SET start_date = ? WHERE id = ?", (start_date, plan_id))
+
+
+def delete_plan(plan_id: int) -> None:
+    with _connect() as conn:
+        conn.execute("DELETE FROM plan_tasks WHERE plan_id = ?", (plan_id,))
+        conn.execute("DELETE FROM plans WHERE id = ?", (plan_id,))
+
+
+def set_task_done(plan_id: int, day: int, task: int, done: bool = True) -> None:
+    with _connect() as conn:
+        if done:
+            conn.execute(
+                "INSERT OR IGNORE INTO plan_tasks (plan_id, day, task) VALUES (?, ?, ?)",
+                (plan_id, day, task),
+            )
+        else:
+            conn.execute(
+                "DELETE FROM plan_tasks WHERE plan_id = ? AND day = ? AND task = ?",
+                (plan_id, day, task),
+            )
+
+
+def get_done_tasks(plan_id: int) -> set[tuple[int, int]]:
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT day, task FROM plan_tasks WHERE plan_id = ?", (plan_id,)
+        ).fetchall()
+        return {(row["day"], row["task"]) for row in rows}
+

@@ -17,8 +17,9 @@ Each phase is a shippable checkpoint. We confirm a phase works before starting t
 | 8 | Gamification (XP, levels, streaks, badges) | ✅ done |
 | 9 | Adaptive Difficulty (ML, no audio) | ✅ done |
 | 10 | Mic-Based Chord Recognition (ML, audio pipeline) | ✅ done |
+| 11 | Journey: 30/45-day lesson plans, song quests, 2D world map | ✅ done |
 
-**MVP = Phases 1–3** (Definition of Done in the project spec, Section 8) — ✅ **complete**. Phases 4–10 make it "the full thing."
+**MVP = Phases 1–3** (Definition of Done in the project spec, Section 8) — ✅ **complete**. Phases 4–10 make it "the full thing." Phase 11 turns the toolbox into a guided daily course.
 
 ## Phase 11 notes — lesson plans
 
@@ -26,6 +27,7 @@ Each phase is a shippable checkpoint. We confirm a phase works before starting t
 - Longer courses don't add new material; they add practice days that revisit the two latest lessons, spread over the gaps between lessons so the finale stays last.
 - Song quests are generated per song: missing chords (easiest first, each paired with a chord you know), the song's own chord changes, its strum, then play-alongs from ~60% tempo up to full speed on the final day. Short quests pack several prep blocks into one day.
 - A plan's generated days are stored with it as JSON, so editing the curriculum never shifts lessons under someone mid-plan.
+- Days unlock in order (like a game map). A cleared day is sealed, so XP for it is awarded exactly once.
 
 ## Reuse contracts (decided up front to avoid duplication)
 

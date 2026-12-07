@@ -1,0 +1,529 @@
+"""Journey: lesson plans shown as a 2D world map.
+
+Each plan day is a level node on a winding path through themed worlds. The
+koala stands on today's level; finishing every task on a day clears the level
+and unlocks the next. Plans are chosen on /plans.
+"""
+
+import math
+from datetime import date
+from html import escape
+
+from nicegui import ui
+
+from koa import db, gamification, lessons
+from koa.data import curriculum
+from koa.data.songs import SONGS, SONGS_BY_ID
+from koa.pages import fx
+from koa.pages.common import page_header
+from koa.pages.mascot import koala_svg
+
+MAP_WIDTH = 420
+NODE_GAP = 104
+BANNER_HEIGHT = 96
+AMPLITUDE = 118
+_KIND_ICON = {
+    "setup": "🎚️", "learn": "🎸", "review": "🔁", "switch": "🔀", "strum": "🪕",
+    "arcade": "🕹️", "song": "🎶", "ear": "👂", "notation": "🎼", "compose": "✍️",
+}
+
+_CSS = """
+.jr-map { position: relative; width: %(w)spx; margin: 0 auto; border-radius: 26px; overflow: hidden;
+  box-shadow: 0 10px 30px rgba(60,70,80,.14); }
+.jr-band { position: absolute; left: 0; width: 100%%; }
+.jr-banner { position: absolute; left: 50%%; transform: translateX(-50%%); white-space: nowrap;
+  background: #FDFBF6; border-radius: 16px; padding: 8px 18px; text-align: center;
+  box-shadow: 0 6px 16px rgba(60,70,80,.15); border: 2px solid rgba(78,110,142,.15); }
+.jr-deco { position: absolute; font-size: 30px; opacity: .75; pointer-events: none;
+  animation: jr-sway 5s ease-in-out infinite; }
+@keyframes jr-sway { 0%%,100%% { transform: rotate(-4deg); } 50%% { transform: rotate(4deg); } }
+.jr-node { position: absolute; width: 66px; height: 66px; margin: -33px 0 0 -33px;
+  border-radius: 50%%; display: flex; align-items: center; justify-content: center;
+  font-weight: 800; font-size: 20px; cursor: pointer; user-select: none;
+  transition: transform .15s ease; box-shadow: 0 6px 0 rgba(0,0,0,.18), 0 10px 18px rgba(0,0,0,.12); }
+.jr-node:hover { transform: translateY(-3px) scale(1.05); }
+.jr-done { background: radial-gradient(circle at 35%% 30%%, #F2D27A, #CDA349); color: #fff; }
+.jr-current { background: radial-gradient(circle at 35%% 30%%, #7FA0C2, #4E6E8E); color: #fff;
+  width: 80px; height: 80px; margin: -40px 0 0 -40px; font-size: 24px; animation: jr-pulse 1.8s infinite; }
+@keyframes jr-pulse { 0%% { box-shadow: 0 0 0 0 rgba(78,110,142,.55), 0 6px 0 rgba(0,0,0,.18); }
+  70%% { box-shadow: 0 0 0 18px rgba(78,110,142,0), 0 6px 0 rgba(0,0,0,.18); }
+  100%% { box-shadow: 0 0 0 0 rgba(78,110,142,0), 0 6px 0 rgba(0,0,0,.18); } }
+.jr-locked { background: #D9D3C7; color: #9b927f; }
+.jr-boss { border-radius: 22px; }
+.jr-practice { width: 54px; height: 54px; margin: -27px 0 0 -27px; font-size: 16px; }
+.jr-badge { position: absolute; top: -8px; right: -8px; font-size: 18px; }
+.jr-koala { position: absolute; pointer-events: none; z-index: 5; }
+.jr-koala svg { animation: koala-bob 1.6s ease-in-out infinite; }
+.jr-tip { background: #EEF1F3; border-radius: 14px; padding: 10px 14px; }
+.jr-task-done .jr-task-label { text-decoration: line-through; opacity: .55; }
+.jr-plan-card { cursor: pointer; }
+""" % {"w": MAP_WIDTH}
+
+
+# --------------------------------------------------------------------------- #
+# Map geometry (pure)
+# --------------------------------------------------------------------------- #
+def map_layout(days: list[dict]) -> dict:
+    """Node positions, world bands and total height for the journey map.
+
+    Nodes zig-zag along a sine wave; a banner opens each new world.
+    """
+    nodes = []
+    bands = []
+    y = 40
+    current_world = None
+    for i, day in enumerate(days):
+        if day["world"] != current_world:
+            if bands:
+                bands[-1]["bottom"] = y - NODE_GAP / 2 + 20
+            current_world = day["world"]
+            bands.append({"world": current_world, "top": y - 40 if bands else 0, "banner_y": y})
+            y += BANNER_HEIGHT
+        x = MAP_WIDTH / 2 + AMPLITUDE * math.sin(i * 0.85)
+        nodes.append({"x": round(x), "y": round(y)})
+        y += NODE_GAP
+    height = y + 20
+    if bands:
+        bands[-1]["bottom"] = height
+    return {"nodes": nodes, "bands": bands, "height": height}
+
+
+def _path_svg(nodes: list[dict], height: int, done_upto: int) -> str:
+    def seg(a, b):
+        mid = (a["y"] + b["y"]) / 2
+        return f'C {a["x"]} {mid}, {b["x"]} {mid}, {b["x"]} {b["y"]} '
+
+    if not nodes:
+        return ""
+    full = f'M {nodes[0]["x"]} {nodes[0]["y"]} ' + "".join(
+        seg(a, b) for a, b in zip(nodes, nodes[1:])
+    )
+    done = ""
+    if done_upto > 0:
+        upto = nodes[: done_upto + 1]
+        done = f'M {upto[0]["x"]} {upto[0]["y"]} ' + "".join(seg(a, b) for a, b in zip(upto, upto[1:]))
+    return (
+        f'<svg width="{MAP_WIDTH}" height="{height}" style="position:absolute;left:0;top:0">'
+        f'<path d="{full}" fill="none" stroke="#FDFBF6" stroke-width="22" stroke-linecap="round" opacity=".8"/>'
+        f'<path d="{full}" fill="none" stroke="#C9BFAE" stroke-width="6" stroke-dasharray="2 16" '
+        f'stroke-linecap="round"/>'
+        + (f'<path d="{done}" fill="none" stroke="#CDA349" stroke-width="8" stroke-linecap="round"/>'
+           if done else "")
+        + "</svg>"
+    )
+
+
+# --------------------------------------------------------------------------- #
+# Shared pieces
+# --------------------------------------------------------------------------- #
+def _day_date(plan: dict, i: int) -> str:
+    return lessons.scheduled_date(plan["start_date"], i).strftime("%a %d %b")
+
+
+def _is_boss(days: list[dict], i: int) -> bool:
+    return i == len(days) - 1 or days[i + 1]["world"] != days[i]["world"]
+
+
+def _complete_day(plan: dict, day_index: int) -> None:
+    """Award XP once, when the last task of a day gets ticked."""
+    days = plan["days"]
+    result = gamification.award("lesson_day", gamification.XP["lesson_day"]
+                                + gamification.XP["lesson_task"] * len(days[day_index]["tasks"]))
+    fx.celebrate(result)
+    fx.confetti()
+    progress = lessons.plan_progress(days, db.get_done_tasks(plan["id"]))
+    if progress["finished"]:
+        fx.celebrate(gamification.award("plan_finished"))
+        ui.notify(f"You finished {plan['title']}! 🎓", type="positive", position="center",
+                  timeout=6000)
+    else:
+        ui.notify(f"Level {day_index + 1} cleared! 🌟", position="top", type="positive")
+
+
+def day_panel(plan: dict, day_index: int, editable: bool, on_change) -> None:
+    """A day's tip and tasks. Ticks persist immediately; a finished day is sealed."""
+    days = plan["days"]
+    day = days[day_index]
+    done = db.get_done_tasks(plan["id"])
+    sealed = lessons.is_day_done(days, done, day_index)
+    minutes = sum(t["minutes"] for t in day["tasks"])
+
+    with ui.row().classes("w-full items-center justify-between gap-2"):
+        with ui.column().classes("gap-0"):
+            ui.label(f"Day {day_index + 1} · {_day_date(plan, day_index)}").classes(
+                "text-xs text-gray-400 uppercase tracking-wide"
+            )
+            ui.label(day["title"]).classes("text-xl font-bold")
+        ui.label(f"⏱ ~{minutes} min").classes("text-sm text-gray-500")
+
+    with ui.row().classes("jr-tip w-full items-start gap-2 no-wrap"):
+        ui.html(koala_svg(38), sanitize=False)
+        ui.label(day["tip"]).classes("text-sm")
+
+    for t_index, task in enumerate(day["tasks"]):
+        is_done = (day_index, t_index) in done
+        row = ui.row().classes(
+            "w-full items-center gap-2 no-wrap py-1" + (" jr-task-done" if is_done else "")
+        )
+        with row:
+            box = ui.checkbox(value=is_done)
+            if not editable or sealed:
+                box.props("disable")
+            with ui.column().classes("gap-0 flex-1"):
+                ui.label(f"{_KIND_ICON.get(task['kind'], '•')} {task['label']}").classes(
+                    "jr-task-label font-semibold"
+                )
+                ui.label(task["detail"]).classes("text-xs text-gray-500")
+            if task["link"] and editable:
+                ui.button("Go", icon="play_arrow",
+                          on_click=lambda link=task["link"]: ui.navigate.to(link)).props(
+                    "dense unelevated color=primary size=sm"
+                )
+
+        def toggled(e, t=t_index, r=row) -> None:
+            db.set_task_done(plan["id"], day_index, t, bool(e.value))
+            if e.value:
+                r.classes(add="jr-task-done")
+            else:
+                r.classes(remove="jr-task-done")
+            now_done = db.get_done_tasks(plan["id"])
+            if lessons.is_day_done(days, now_done, day_index):
+                _complete_day(plan, day_index)
+            on_change()
+
+        box.on_value_change(toggled)
+
+    if sealed:
+        ui.label("✅ Level cleared").classes("text-positive font-semibold")
+    elif not editable:
+        ui.label("🔒 Finish the earlier days to unlock this one.").classes("text-sm text-gray-500")
+
+
+# --------------------------------------------------------------------------- #
+# /journey
+# --------------------------------------------------------------------------- #
+def build_journey() -> None:
+    page_header("/journey")
+    ui.add_css(_CSS)
+
+    plan = db.get_active_plan()
+    if plan is None:
+        _empty_state()
+        return
+
+    today = date.today().isoformat()
+
+    @ui.refreshable
+    def header() -> None:
+        progress = lessons.plan_progress(plan["days"], db.get_done_tasks(plan["id"]))
+        with ui.card().classes("w-full gap-2 p-4"):
+            with ui.row().classes("w-full items-center justify-between flex-wrap gap-2"):
+                with ui.column().classes("gap-0"):
+                    ui.label(plan["title"]).classes("text-2xl font-bold")
+                    ui.label(
+                        f"Started {lessons.scheduled_date(plan['start_date'], 0).strftime('%d %b %Y')}"
+                        f" · {progress['completed']}/{progress['total']} levels cleared"
+                    ).classes("text-sm text-gray-500")
+                ui.button("Plans", icon="map", on_click=lambda: ui.navigate.to("/plans")).props(
+                    "outline"
+                )
+            ui.linear_progress(value=progress["fraction"], show_value=False).props(
+                "rounded size=12px color=accent"
+            )
+            offset = lessons.schedule_offset(plan["start_date"], progress["current"], today)
+            if offset > 0:
+                with ui.row().classes("items-center gap-2"):
+                    ui.label(
+                        f"You're {offset} day{'s' if offset != 1 else ''} behind the calendar — "
+                        "no stress, just pick up where you left off."
+                    ).classes("text-sm text-gray-500")
+                    ui.button("Reschedule from today", on_click=lambda: reschedule(progress["current"])
+                              ).props("flat dense size=sm")
+            elif offset < 0:
+                ui.label(f"You're {-offset} day{'s' if offset != -1 else ''} ahead of schedule 🚀").classes(
+                    "text-sm text-gray-500"
+                )
+
+    def reschedule(current: int) -> None:
+        db.set_plan_start(plan["id"], lessons.restart_date(current, today))
+        plan["start_date"] = lessons.restart_date(current, today)
+        refresh_all()
+
+    @ui.refreshable
+    def quest() -> None:
+        progress = lessons.plan_progress(plan["days"], db.get_done_tasks(plan["id"]))
+        with ui.card().classes("w-full gap-3 p-5"):
+            if progress["finished"]:
+                ui.html(koala_svg(120), sanitize=False).classes("self-center koala-bob")
+                ui.label("Journey complete! 🎓").classes("text-2xl font-bold self-center")
+                ui.label("Every level cleared. Start a song quest or a new plan to keep going.").classes(
+                    "text-gray-500 text-center"
+                )
+                ui.button("Pick a new plan", on_click=lambda: ui.navigate.to("/plans")).classes(
+                    "self-center"
+                )
+                return
+            ui.label("🎯 Today's quest").classes("text-sm font-bold text-primary uppercase")
+            day_panel(plan, progress["current"], True, refresh_all)
+
+    @ui.refreshable
+    def world_map() -> None:
+        days = plan["days"]
+        done = db.get_done_tasks(plan["id"])
+        progress = lessons.plan_progress(days, done)
+        current = progress["current"]
+        layout = map_layout(days)
+        nodes = layout["nodes"]
+        cleared = [lessons.is_day_done(days, done, i) for i in range(len(days))]
+        done_upto = (current if current is not None else len(days) - 1)
+
+        with ui.element("div").classes("jr-map").style(f"height:{layout['height']}px"):
+            for band in layout["bands"]:
+                world = plan["worlds"][band["world"]]
+                ui.element("div").classes("jr-band").style(
+                    f"top:{band['top']}px;height:{band['bottom'] - band['top']}px;background:{world['bg']}"
+                )
+            # decorations on the side of the path the nodes aren't on
+            for i, node in enumerate(nodes):
+                if i % 2:
+                    continue
+                world = plan["worlds"][days[i]["world"]]
+                side = 34 if node["x"] > MAP_WIDTH / 2 else MAP_WIDTH - 64
+                ui.label(world["deco"][(i // 2) % len(world["deco"])]).classes("jr-deco").style(
+                    f"left:{side}px;top:{node['y'] - 18}px;animation-delay:{(i % 5) * .7}s"
+                )
+            ui.html(_path_svg(nodes, layout["height"], done_upto), sanitize=False)
+            for band in layout["bands"]:
+                world = plan["worlds"][band["world"]]
+                with ui.element("div").classes("jr-banner").style(f"top:{band['banner_y'] - 4}px"):
+                    ui.label(f"{world['emoji']} {world['name']}").classes("font-bold text-lg")
+                    ui.label(world["subtitle"]).classes("text-xs text-gray-500")
+
+            for i, node in enumerate(nodes):
+                state = "done" if cleared[i] else ("current" if i == current else "locked")
+                cls = f"jr-node jr-{state}"
+                if _is_boss(days, i):
+                    cls += " jr-boss"
+                if days[i]["kind"] == "practice":
+                    cls += " jr-practice"
+                with ui.element("div").classes(f"{cls} jr-node-{i}").style(
+                    f"left:{node['x']}px;top:{node['y']}px"
+                ).on("click", lambda i=i: open_day(i)):
+                    ui.label("🔁" if days[i]["kind"] == "practice" and state == "locked"
+                             else str(i + 1))
+                    if state == "done":
+                        ui.label("⭐").classes("jr-badge")
+                    elif _is_boss(days, i):
+                        ui.label("🏆" if state != "locked" else "🔒").classes("jr-badge")
+                    ui.tooltip(days[i]["title"])
+
+            koala_at = nodes[current if current is not None else -1]
+            dx = -96 if koala_at["x"] > MAP_WIDTH / 2 else 46
+            ui.html(koala_svg(58), sanitize=False).classes("jr-koala").style(
+                f"left:{koala_at['x'] + dx}px;top:{koala_at['y'] - 40}px"
+            )
+
+    def open_day(i: int) -> None:
+        progress = lessons.plan_progress(plan["days"], db.get_done_tasks(plan["id"]))
+        editable = i == progress["current"]
+
+        def changed() -> None:
+            if lessons.is_day_done(plan["days"], db.get_done_tasks(plan["id"]), i):
+                dialog.close()
+            refresh_all()
+
+        # Host the dialog outside the refreshable map so a refresh can't delete it.
+        with dialog_host, ui.dialog() as dialog, ui.card().classes("w-full max-w-xl gap-3 p-5"):
+            day_panel(plan, i, editable, changed)
+            ui.button("Close", on_click=dialog.close).props("flat").classes("self-end")
+        dialog.on("hide", dialog.delete)
+        dialog.open()
+
+    def refresh_all() -> None:
+        header.refresh()
+        quest.refresh()
+        world_map.refresh()
+
+    dialog_host = ui.element("div")
+    with ui.column().classes("w-full max-w-6xl mx-auto gap-4 p-6"):
+        header()
+        with ui.row().classes("w-full gap-6 items-start justify-center flex-wrap-reverse"):
+            with ui.column().classes("items-center"):
+                world_map()
+            with ui.column().classes("flex-1 min-w-[320px] max-w-xl").style(
+                "position:sticky;top:72px"
+            ):
+                quest()
+
+    current = lessons.plan_progress(plan["days"], db.get_done_tasks(plan["id"]))["current"]
+    if current is not None:
+        ui.timer(0.4, lambda: ui.run_javascript(
+            f"document.querySelector('.jr-node-{current}')?.scrollIntoView("
+            "{behavior:'smooth', block:'center'})"
+        ), once=True)
+
+
+def _empty_state() -> None:
+    with ui.column().classes("w-full max-w-3xl mx-auto items-center gap-4 p-6"):
+        ui.html(koala_svg(150), sanitize=False).classes("koala-bob")
+        ui.label("Your ukulele journey starts here").classes("text-3xl font-bold text-center")
+        ui.label(
+            "Pick a plan and follow one short lesson a day. Each day is a level on the map — "
+            "clear it to move the koala forward."
+        ).classes("text-gray-500 text-center")
+        ui.button("Choose a plan", icon="map", on_click=lambda: ui.navigate.to("/plans")).props(
+            "size=lg"
+        )
+
+
+# --------------------------------------------------------------------------- #
+# /plans
+# --------------------------------------------------------------------------- #
+def course_summary(days: list[dict]) -> dict:
+    chords = {t["chord"] for d in days for t in d["tasks"] if t["kind"] == "learn"}
+    songs = {t["link"].split("?")[0] for d in days for t in d["tasks"] if t["kind"] == "song"}
+    minutes = [sum(t["minutes"] for t in d["tasks"]) for d in days]
+    return {
+        "chords": len(chords),
+        "songs": len(songs),
+        "avg_minutes": round(sum(minutes) / len(minutes)) if minutes else 0,
+    }
+
+
+def _start_course(total: int, start: str) -> None:
+    days = lessons.build_course(total)
+    db.create_plan("course", f"{total}-Day Ukulele Journey", start, curriculum.WORLDS, days)
+    ui.navigate.to("/journey")
+
+
+def _start_song(song_id: str, total: int, start: str) -> None:
+    song = SONGS_BY_ID[song_id]
+    days = lessons.build_song_plan(song, total, db.get_learned())
+    title = f"Learn {song['title']} in {total} day{'s' if total != 1 else ''}"
+    db.create_plan("song", title, start, [lessons.song_world(song)], days)
+    ui.navigate.to("/journey")
+
+
+def build_plans() -> None:
+    page_header("/journey")
+    ui.add_css(_CSS)
+    learned = db.get_learned()
+    today = date.today().isoformat()
+
+    with ui.column().classes("w-full max-w-5xl mx-auto gap-5 p-6"):
+        ui.label("Choose your plan").classes("text-3xl font-bold")
+        ui.label(
+            "One short lesson a day. Every task opens the right trainer with the chords and "
+            "tempo already set — tick it off when you're done."
+        ).classes("text-gray-500")
+        start_input = ui.input("Start date", value=today).props("type=date dense").classes("w-48")
+
+        with ui.row().classes("w-full gap-4 items-stretch flex-wrap"):
+            for total, blurb in [
+                (30, "The full beginner path at a brisk pace. Best if you can play most days."),
+                (45, "Same lessons with a practice day after every two — more time for chords "
+                     "to stick. Recommended for complete beginners."),
+            ]:
+                summary = course_summary(lessons.build_course(total))
+                with ui.card().classes("flex-1 min-w-[260px] gap-2 p-5"):
+                    ui.label(f"🗺️ {total}-Day Journey").classes("text-xl font-bold")
+                    ui.label(blurb).classes("text-sm text-gray-500")
+                    ui.label(
+                        f"{summary['chords']} chords · {summary['songs']} songs · "
+                        f"~{summary['avg_minutes']} min/day · 4 worlds"
+                    ).classes("text-sm font-semibold")
+                    ui.space()
+                    ui.button(
+                        f"Start {total}-day plan",
+                        on_click=lambda total=total: _start_course(total, start_input.value or today),
+                    ).props("unelevated")
+
+        with ui.card().classes("w-full gap-3 p-5"):
+            ui.label("🎵 Song quest — learn one song in a set number of days").classes(
+                "text-xl font-bold"
+            )
+            ui.label(
+                "Builds a plan around the song: the chords you don't know yet, its chord "
+                "changes, its strum, then play-alongs that speed up each day until "
+                "performance day at full tempo."
+            ).classes("text-sm text-gray-500")
+            options = {
+                s["id"]: f"{s['title']} — {s['artist']} ({'/'.join(s['chords_used'])})" for s in SONGS
+            }
+            with ui.row().classes("items-end gap-4 flex-wrap"):
+                song_select = ui.select(options, value=SONGS[0]["id"], label="Song").classes("w-96")
+                days_input = ui.number("Days", value=7, min=1, max=lessons.MAX_SONG_DAYS,
+                                       precision=0).classes("w-24")
+            info = ui.label("").classes("text-sm")
+            preview = ui.column().classes("gap-0")
+
+            def update(_=None) -> None:
+                song = SONGS_BY_ID[song_select.value]
+                missing = [c for c in song["chords_used"] if c not in learned]
+                rec = lessons.recommended_song_days(song, learned)
+                info.text = (
+                    (f"New chords for you: {', '.join(missing)}. " if missing
+                     else "You already know every chord in this song. ")
+                    + f"Comfortable length: {rec} days."
+                )
+                total = int(days_input.value or rec)
+                total = max(1, min(lessons.MAX_SONG_DAYS, total))
+                preview.clear()
+                with preview:
+                    for i, day in enumerate(lessons.build_song_plan(song, total, learned)):
+                        ui.label(f"Day {i + 1}: {day['title']}").classes("text-xs text-gray-500")
+
+            def song_changed(_=None) -> None:
+                song = SONGS_BY_ID[song_select.value]
+                days_input.value = lessons.recommended_song_days(song, learned)
+                update()
+
+            song_select.on_value_change(song_changed)
+            days_input.on_value_change(update)
+            song_changed()
+            ui.button(
+                "Start song quest",
+                on_click=lambda: _start_song(
+                    song_select.value,
+                    max(1, min(lessons.MAX_SONG_DAYS, int(days_input.value or 1))),
+                    start_input.value or today,
+                ),
+            ).props("unelevated").classes("self-start")
+
+        plans = db.get_plans()
+        if plans:
+            ui.label("Your plans").classes("text-xl font-bold mt-2")
+            for plan in plans:
+                progress = lessons.plan_progress(plan["days"], db.get_done_tasks(plan["id"]))
+                with ui.card().classes("w-full p-4"):
+                    with ui.row().classes("w-full items-center justify-between gap-2 flex-wrap"):
+                        with ui.column().classes("gap-0"):
+                            ui.label(plan["title"] + ("  · active" if plan["active"] else "")).classes(
+                                "font-bold"
+                            )
+                            ui.label(
+                                f"{progress['completed']}/{progress['total']} days · started "
+                                f"{escape(plan['start_date'])}"
+                            ).classes("text-xs text-gray-500")
+                        with ui.row().classes("gap-2"):
+                            ui.button("Open", on_click=lambda p=plan: _resume(p["id"])).props(
+                                "outline dense"
+                            )
+                            ui.button(icon="delete", on_click=lambda p=plan: _confirm_delete(p)).props(
+                                "flat dense round color=negative"
+                            )
+
+
+def _resume(plan_id: int) -> None:
+    db.set_active_plan(plan_id)
+    ui.navigate.to("/journey")
+
+
+def _confirm_delete(plan: dict) -> None:
+    with ui.dialog() as dialog, ui.card():
+        ui.label(f"Delete “{plan['title']}” and its progress?")
+        with ui.row().classes("justify-end w-full"):
+            ui.button("Cancel", on_click=dialog.close).props("flat")
+            ui.button("Delete", on_click=lambda: (db.delete_plan(plan["id"]), dialog.close(),
+                                                  ui.navigate.to("/plans"))).props("color=negative")
+    dialog.open()

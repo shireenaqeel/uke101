@@ -5,7 +5,7 @@ from koa.audio import synth
 from koa.data.chords import CHORDS, get_chord
 from koa.data.patterns import STRUMMING_PATTERNS, beat_labels, get_pattern
 from koa.metronome import interval_seconds
-from koa.pages.common import page_header
+from koa.pages.common import clamp_bpm, page_header
 
 _CHORD_IDS = [c["id"] for c in CHORDS]
 _ARROWS = {"D": "↓", "U": "↑", "rest": "·"}
@@ -23,12 +23,14 @@ def strum_audio(direction: str, chord: str = "C"):
     return Response(content=_strum_cache[key], media_type="audio/wav")
 
 
-def build_strumming() -> None:
+def build_strumming(
+    pattern: str | None = None, chord: str | None = None, bpm: str | None = None
+) -> None:
     page_header("/strumming")
 
     state = {
-        "pattern": STRUMMING_PATTERNS[0],
-        "chord": "C",
+        "pattern": get_pattern(pattern) or STRUMMING_PATTERNS[0],
+        "chord": chord if get_chord(chord) else "C",
         "playing": False,
         "index": 0,
         "timer": None,
@@ -51,7 +53,7 @@ def build_strumming() -> None:
                 value=state["pattern"]["id"],
                 label="Pattern",
             ).props("dense").classes("w-48")
-            chord_select = ui.select(_CHORD_IDS, value="C", label="Chord").props(
+            chord_select = ui.select(_CHORD_IDS, value=state["chord"], label="Chord").props(
                 "dense"
             ).classes("w-32")
 
@@ -64,7 +66,7 @@ def build_strumming() -> None:
             play_btn = ui.button("Play", on_click=lambda: toggle()).props("size=lg")
         with ui.row().classes("items-center gap-4"):
             ui.label("Tempo")
-            bpm_slider = ui.slider(min=40, max=160, value=80).props("label-always").classes("w-48")
+            bpm_slider = ui.slider(min=40, max=160, value=clamp_bpm(bpm, 40, 160, 80)).props("label-always").classes("w-48")
 
     # --- behaviour -----------------------------------------------------------
     def set_audio_sources() -> None:

@@ -18,6 +18,9 @@ XP = {
     "composed_song": 25,
     "notation_session": 15,
     "ear_practice": 10,
+    "lesson_task": 5,
+    "lesson_day": 40,
+    "plan_finished": 200,
 }
 
 
@@ -113,6 +116,12 @@ BADGES = [
      "desc": "Practice 3 days in a row", "predicate": lambda s: s["streak"] >= 3},
     {"id": "week_warrior", "name": "Week Warrior", "icon": "🏆",
      "desc": "Practice 7 days in a row", "predicate": lambda s: s["streak"] >= 7},
+    {"id": "first_lesson", "name": "Day One", "icon": "🗺️",
+     "desc": "Finish your first lesson-plan day", "predicate": lambda s: s.get("plan_days", 0) >= 1},
+    {"id": "journey_week", "name": "Trailblazer", "icon": "🥾",
+     "desc": "Finish 7 lesson-plan days", "predicate": lambda s: s.get("plan_days", 0) >= 7},
+    {"id": "graduate", "name": "Graduate", "icon": "🎓",
+     "desc": "Finish a whole plan", "predicate": lambda s: s.get("plans_finished", 0) >= 1},
 ]
 
 
@@ -126,7 +135,19 @@ def build_snapshot() -> dict:
         "composed": len(db.get_composed_songs()),
         "notation": max(db.get_notation_progress().values(), default=0),
         "streak": db.get_streak()["current"],
+        **_plan_stats(),
     }
+
+
+def _plan_stats() -> dict:
+    from koa.lessons import plan_progress
+
+    days = finished = 0
+    for plan in db.get_plans():
+        progress = plan_progress(plan["days"], db.get_done_tasks(plan["id"]))
+        days += progress["completed"]
+        finished += progress["finished"]
+    return {"plan_days": days, "plans_finished": finished}
 
 
 def earned_badge_ids(snapshot: dict) -> set[str]:

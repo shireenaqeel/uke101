@@ -8,18 +8,18 @@ from koa.pages import fx
 from koa.data.chords import CHORDS
 from koa.data.patterns import STRUMMING_PATTERNS, beat_labels, get_pattern
 from koa.metronome import interval_seconds
-from koa.pages.common import page_header
+from koa.pages.common import clamp_bpm, page_header
 
 _CHORD_IDS = [c["id"] for c in CHORDS]
 _ARROWS = {"D": "↓", "U": "↑", "rest": "·"}
 _GRADE_COLORS = {"perfect": "#16a34a", "good": "#d97706", "miss": "#dc2626"}
 
 
-def build_arcade() -> None:
+def build_arcade(pattern: str | None = None, bpm: str | None = None) -> None:
     page_header("/arcade")
 
     state = {
-        "pattern": STRUMMING_PATTERNS[2],  # Island strum — a fun default
+        "pattern": get_pattern(pattern) or STRUMMING_PATTERNS[2],  # Island strum — a fun default
         "loops": 4,
         "running": False,
         "engine": None,
@@ -57,7 +57,7 @@ def build_arcade() -> None:
 
         with ui.row().classes("items-center gap-6"):
             ui.label("Tempo")
-            bpm_slider = ui.slider(min=40, max=140, value=80).props("label-always").classes("w-48")
+            bpm_slider = ui.slider(min=40, max=140, value=clamp_bpm(bpm, 40, 140, 80)).props("label-always").classes("w-48")
 
         # scoreboard
         with ui.row().classes("items-center gap-10"):

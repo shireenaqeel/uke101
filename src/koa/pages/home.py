@@ -1,12 +1,13 @@
 from nicegui import ui
 
-from koa import db, gamification
+from koa import db, gamification, lessons
 from koa.ml import adaptive
 from koa.pages.common import page_header
 from koa.pages.mascot import koala_svg
 
 # (title, subtitle, emoji, path, gradient) — muted, cozy beige/blue tones
 _TILES = [
+    ("Journey", "Daily lesson plans", "🗺️", "/journey", "linear-gradient(135deg,#3E5C78,#4E6E8E)"),
     ("Chord Library", "Learn every chord", "🎸", "/library", "linear-gradient(135deg,#4E6E8E,#6E8CA8)"),
     ("Coach", "What to practise next", "🧭", "/coach", "linear-gradient(135deg,#6E9488,#8FA68C)"),
     ("Switching", "Change chords smoothly", "🔀", "/switching", "linear-gradient(135deg,#5E7C9E,#7E8FB0)"),
@@ -68,6 +69,9 @@ def build_home() -> None:
                 f"{level['into_level']} / {level['next_level_xp']} XP to level {level['level'] + 1}"
             ).classes("text-xs text-gray-400")
 
+        # Today's lesson ------------------------------------------------------
+        _todays_lesson()
+
         # Jump back in --------------------------------------------------------
         recs = adaptive.recommend_chords(learned)
         if recs:
@@ -91,3 +95,40 @@ def build_home() -> None:
         with ui.row().classes("w-full justify-center gap-4 flex-wrap"):
             for tile in _TILES:
                 _tile(*tile)
+
+
+def _todays_lesson() -> None:
+    plan = db.get_active_plan()
+    with ui.card().classes("w-full max-w-3xl gap-2 p-5").style(
+        "border:2px solid rgba(78,110,142,.35)"
+    ):
+        if plan is None:
+            ui.label("🗺️ Start a lesson plan").classes("text-xl font-bold")
+            ui.label(
+                "30-day or 45-day beginner journeys, or learn one song in a set number of days."
+            ).classes("text-gray-500")
+            ui.button("Choose a plan", on_click=lambda: ui.navigate.to("/plans")).props("unelevated")
+            return
+        done = db.get_done_tasks(plan["id"])
+        progress = lessons.plan_progress(plan["days"], done)
+        if progress["finished"]:
+            ui.label(f"🎓 {plan['title']} — complete!").classes("text-xl font-bold")
+            ui.button("Pick a new plan", on_click=lambda: ui.navigate.to("/plans"))
+            return
+        i = progress["current"]
+        day = plan["days"][i]
+        ticked = sum(1 for t in range(len(day["tasks"])) if (i, t) in done)
+        ui.label(f"🎯 Today's quest · Day {i + 1} of {progress['total']}").classes(
+            "text-sm font-bold text-primary uppercase"
+        )
+        ui.label(day["title"]).classes("text-xl font-bold")
+        ui.label(f"{plan['title']} · {ticked}/{len(day['tasks'])} tasks done").classes(
+            "text-sm text-gray-500"
+        )
+        ui.linear_progress(value=progress["fraction"], show_value=False).props(
+            "rounded size=10px color=accent"
+        )
+        ui.button(
+            "Continue ▶" if ticked else "Start today's lesson ▶",
+            on_click=lambda: ui.navigate.to("/journey"),
+        ).props("unelevated size=lg")

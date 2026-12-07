@@ -10,7 +10,7 @@ from koa.data.chords import CHORDS, get_chord
 from koa.data.drills import DRILLS, drill_key
 from koa.fretboard import render_fretboard
 from koa.metronome import interval_seconds, switches_per_minute
-from koa.pages.common import page_header
+from koa.pages.common import clamp_bpm, page_header
 
 _CHORD_IDS = [c["id"] for c in CHORDS]
 _metronome_cache: dict[bool, bytes] = {}
@@ -23,12 +23,20 @@ def metronome_audio():
     return Response(content=_metronome_cache[False], media_type="audio/wav")
 
 
-def build_switching(preset_a: str | None = None, preset_b: str | None = None) -> None:
+def build_switching(
+    preset_a: str | None = None,
+    preset_b: str | None = None,
+    loop: str | None = None,
+    bpm: str | None = None,
+) -> None:
     page_header("/switching")
 
     initial = list(DRILLS[0]["chords"])
     if get_chord(preset_a) and get_chord(preset_b):
         initial = [preset_a, preset_b]
+    loop_chords = (loop or "").split("-")
+    if len(loop_chords) >= 2 and all(get_chord(c) for c in loop_chords):
+        initial = loop_chords
 
     state = {
         "chords": initial,
@@ -95,7 +103,7 @@ def build_switching(preset_a: str | None = None, preset_b: str | None = None) ->
             )
         with ui.row().classes("items-center gap-6"):
             ui.label("Tempo")
-            bpm_slider = ui.slider(min=40, max=160, value=70).props("label-always").classes("w-48")
+            bpm_slider = ui.slider(min=40, max=160, value=clamp_bpm(bpm, 40, 160, 70)).props("label-always").classes("w-48")
             metronome_switch = ui.switch("Metronome", value=True)
             duration_select = ui.select(
                 {30: "30 sec", 60: "60 sec"}, value=60, label="Length"
