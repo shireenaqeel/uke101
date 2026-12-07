@@ -6,7 +6,16 @@ a classifier that predicts which chord was played. The classifier is trained on
 no external dataset is needed. scikit-learn is used if available; otherwise a
 numpy nearest-centroid classifier (trained the same way) is the fallback, which
 keeps the feature working even where sklearn has no wheel.
+
+Personalisation: chroma from the learner's own labelled recordings (a short
+calibration where they play each chord a few times) is added to the synthetic
+training set with extra weight, so the model adapts to their instrument, room
+and microphone. ``evaluate_personal`` measures accuracy on *real* recordings
+with k-fold cross-validation, comparing the synthetic-only model against the
+personalised one on clips it was not trained on.
 """
+
+from functools import lru_cache
 
 import numpy as np
 
@@ -76,6 +85,7 @@ def extract_chroma(samples: np.ndarray, sample_rate: int, n_fft: int = 4096, hop
     return chroma / norm if norm > 0 else chroma
 
 
+@lru_cache(maxsize=1)
 def _synthetic_dataset(variants: int = 18, seed: int = 0) -> tuple[np.ndarray, list[str]]:
     """Chroma features for each chord, rendered from the synth with added noise."""
     rng = np.random.default_rng(seed)
@@ -93,6 +103,8 @@ def _synthetic_dataset(variants: int = 18, seed: int = 0) -> tuple[np.ndarray, l
 
 # Weight of the learned classifier vs the exact-template prior when blending.
 _CLASSIFIER_WEIGHT = 0.5
+# One real recording counts as this many synthetic ones when training.
+USER_SAMPLE_WEIGHT = 5.0
 
 
 class Recognizer:
@@ -101,19 +113,31 @@ class Recognizer:
         self._templates: np.ndarray | None = None
         self._centroids: np.ndarray | None = None
         self._model = None
+        self.n_user_samples = 0
 
-    def train(self) -> "Recognizer":
+    def train(self, user_X=None, user_y=None) -> "Recognizer":
+        """Fit on synthetic chroma, plus the learner's own labelled chroma if given."""
         X, y = _synthetic_dataset()
+        y = list(y)
+        weights = np.ones(len(y))
+        known = {c["id"] for c in CHORDS}
+        if user_X is not None and len(user_X):
+            keep = [i for i, label in enumerate(user_y) if label in known]
+            X = np.vstack([X, np.asarray(user_X, dtype=float)[keep]])
+            y += [user_y[i] for i in keep]
+            weights = np.concatenate([weights, np.full(len(keep), USER_SAMPLE_WEIGHT)])
+            self.n_user_samples = len(keep)
         self.labels = [c["id"] for c in CHORDS]
         self._templates = np.array([chord_template(c) for c in CHORDS])
         if _HAVE_SKLEARN:
             self._model = make_pipeline(
                 StandardScaler(), LogisticRegression(max_iter=1000, C=5.0)
             )
-            self._model.fit(X, y)
+            self._model.fit(X, y, logisticregression__sample_weight=weights)
         else:
+            y_arr = np.array(y)
             self._centroids = np.array(
-                [X[[i for i, lbl in enumerate(y) if lbl == c]].mean(axis=0) for c in self.labels]
+                [np.average(X[y_arr == c], axis=0, weights=weights[y_arr == c]) for c in self.labels]
             )
         return self
 
@@ -165,3 +189,39 @@ def get_recognizer() -> Recognizer:
     if _recognizer is None:
         _recognizer = Recognizer().train()
     return _recognizer
+
+
+def retrain(user_X=None, user_y=None) -> Recognizer:
+    """Replace the shared recognizer with one trained on the learner's recordings too."""
+    global _recognizer
+    _recognizer = Recognizer().train(user_X, user_y)
+    return _recognizer
+
+
+def evaluate_personal(user_X, user_y, folds: int = 5) -> dict:
+    """Accuracy on the learner's real recordings: synthetic-only vs personalised.
+
+    The personalised score uses k-fold cross-validation, so every clip is
+    judged by a model that never saw it during training.
+    """
+    user_X = np.asarray(user_X, dtype=float)
+    n = len(user_y)
+    if n < 2:
+        return {"n": n, "baseline": None, "personal": None}
+    base = get_baseline()
+    baseline_hits = sum(base.predict(x)[0] == label for x, label in zip(user_X, user_y))
+    k = min(folds, n)
+    order = np.random.default_rng(0).permutation(n)
+    personal_hits = 0
+    for f in range(k):
+        test = order[f::k]
+        train = np.setdiff1d(order, test)
+        model = Recognizer().train(user_X[train], [user_y[i] for i in train])
+        personal_hits += sum(model.predict(user_X[i])[0] == user_y[i] for i in test)
+    return {"n": n, "baseline": baseline_hits / n, "personal": personal_hits / n}
+
+
+@lru_cache(maxsize=1)
+def get_baseline() -> Recognizer:
+    """The synthetic-only model, kept for comparison."""
+    return Recognizer().train()
