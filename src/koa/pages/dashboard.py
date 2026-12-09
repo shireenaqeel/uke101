@@ -6,7 +6,8 @@ from koa.data.drills import drill_labels
 from koa.data.notation import NOTATION_DRILLS, NOTATION_TRACKS
 from koa.data.patterns import PATTERNS_BY_ID, STRUMMING_PATTERNS
 from koa.data.songs import SONGS, SONGS_BY_ID
-from koa.pages.common import page_header
+from koa.pages import art
+from koa.pages.common import page_header, page_title, tag
 
 
 def build_dashboard() -> None:
@@ -24,7 +25,7 @@ def build_dashboard() -> None:
     earned = gamification.earned_badge_ids(snapshot)
 
     with ui.column().classes("w-full max-w-4xl mx-auto items-stretch gap-6 p-6"):
-        ui.label("Progress Dashboard").classes("text-3xl font-bold self-center")
+        page_title("chart", "Progress", "Everything you've practised, in one place.")
 
         # --- level, XP, streak, badges --------------------------------------
         with ui.card().classes("w-full gap-3"):
@@ -32,7 +33,9 @@ def build_dashboard() -> None:
                 with ui.column().classes("gap-0"):
                     ui.label(f"Level {level['level']}").classes("text-2xl font-bold")
                     ui.label(f"{level['total_xp']} XP total").classes("text-sm text-gray-500")
-                ui.label(f"🔥 {snapshot['streak']}-day streak").classes("text-xl font-semibold")
+                with ui.row().classes("items-center gap-2"):
+                    art.icon("flame", 30)
+                    ui.label(f"{snapshot['streak']}-day streak").classes("text-xl font-semibold")
             ui.linear_progress(
                 value=level["into_level"] / level["next_level_xp"], show_value=False
             ).props("rounded")
@@ -41,17 +44,15 @@ def build_dashboard() -> None:
             ).classes("text-xs text-gray-400")
 
             ui.separator()
-            ui.label(f"Badges — {len(earned)} of {len(gamification.BADGES)}").classes(
+            ui.label(f"Badges: {len(earned)} of {len(gamification.BADGES)}").classes(
                 "text-sm font-semibold"
             )
             with ui.row().classes("gap-3 flex-wrap"):
                 for badge in gamification.BADGES:
                     has = badge["id"] in earned
-                    with ui.column().classes(
-                        "items-center gap-0 w-24 " + ("" if has else "opacity-40 grayscale")
-                    ).tooltip(badge["desc"]):
-                        ui.label(badge["icon"]).classes("text-3xl")
-                        ui.label(badge["name"]).classes("text-xs text-center")
+                    with ui.column().classes("items-center gap-0 w-24").tooltip(badge["desc"]):
+                        ui.html(art.medal_svg(badge["id"], has, 64), sanitize=False)
+                        ui.label(badge["name"]).classes("text-xs text-center" + ("" if has else " text-gray-400"))
 
         # --- chords learned --------------------------------------------------
         with ui.card().classes("w-full gap-3"):
@@ -64,9 +65,7 @@ def build_dashboard() -> None:
             with ui.row().classes("gap-2 flex-wrap"):
                 for chord in CHORDS:
                     is_learned = chord["id"] in learned
-                    ui.badge(chord["name"], color="green" if is_learned else "grey-4").classes(
-                        "" if is_learned else "text-gray-500"
-                    )
+                    tag(chord["name"], "done" if is_learned else "chord").style("" if is_learned else "opacity:.6")
 
         # --- switch-drill speeds --------------------------------------------
         with ui.card().classes("w-full gap-3"):
@@ -126,7 +125,7 @@ def build_dashboard() -> None:
                 with ui.row().classes("gap-2 flex-wrap"):
                     for sid in completed_songs:
                         title = SONGS_BY_ID[sid]["title"] if sid in SONGS_BY_ID else sid
-                        ui.badge(title, color="green")
+                        tag(title, "done")
             else:
                 ui.label("No songs completed yet — play one end to end in Song Mode.").classes(
                     "text-gray-500"
@@ -148,4 +147,4 @@ def build_dashboard() -> None:
             ui.label("Strumming patterns available to practice").classes("text-xl font-semibold")
             with ui.row().classes("gap-2 flex-wrap"):
                 for pattern in STRUMMING_PATTERNS:
-                    ui.badge(pattern["name"], color="secondary")
+                    tag(pattern["name"], "chord")

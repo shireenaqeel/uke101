@@ -5,7 +5,7 @@ from koa.audio import synth
 from koa.data.chords import CHORDS, get_chord
 from koa.data.patterns import STRUMMING_PATTERNS, beat_labels, get_pattern
 from koa.metronome import interval_seconds
-from koa.pages.common import clamp_bpm, page_header
+from koa.pages.common import clamp_bpm, page_header, page_title
 
 _CHORD_IDS = [c["id"] for c in CHORDS]
 _ARROWS = {"D": "↓", "U": "↑", "rest": "·"}
@@ -42,10 +42,7 @@ def build_strumming(
     audio_holder = ui.element("div").classes("hidden")
 
     with ui.column().classes("w-full max-w-4xl mx-auto items-center gap-4 p-6"):
-        ui.label("Strumming Pattern Trainer").classes("text-3xl font-bold")
-        ui.label(
-            "Pick a pattern and a chord, set the tempo, and play along with the highlighted beat."
-        ).classes("text-gray-500 text-center max-w-2xl")
+        page_title("strum", "Strumming Pattern Trainer", ("Pick a pattern and a chord, set the tempo, and play along with the highlighted beat."))
 
         with ui.row().classes("items-center gap-4 flex-wrap justify-center"):
             pattern_select = ui.select(

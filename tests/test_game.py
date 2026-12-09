@@ -48,10 +48,10 @@ def _ctx(**kw):
 
 def test_shop_unlocks_and_prices():
     crown = shop.CATALOG_BY_ID["hat_crown"]
-    assert shop.can_buy(crown, _ctx(leaves=999)) == (False, "🔒 Earn the Chord Master badge")
+    assert shop.can_buy(crown, _ctx(leaves=999)) == (False, "Earn the Chord Master badge")
     assert shop.can_buy(crown, _ctx(leaves=999, badges={"chord_master"}))[0]
     beanie = shop.CATALOG_BY_ID["hat_beanie"]
-    assert shop.can_buy(beanie, _ctx(leaves=10)) == (False, "Need 30 more 🍃")
+    assert shop.can_buy(beanie, _ctx(leaves=10)) == (False, "Need 30 more leaves")
     assert shop.can_buy(beanie, _ctx(leaves=40, owned={"hat_beanie"}))[1] == "Already yours."
     gold = shop.CATALOG_BY_ID["uke_gold"]
     assert not shop.is_unlocked(gold, _ctx(stars=49)) and shop.is_unlocked(gold, _ctx(stars=50))

@@ -17,7 +17,7 @@ def test_dot_count_matches_fingered_strings():
     chord = get_chord("G7")  # three fretted strings
     svg = render_fretboard(chord)
     fretted = sum(1 for f in chord["frets"].values() if f and f > 0)
-    assert svg.count('fill="#7c5cff"') == fretted
+    assert svg.count('class="koa-fret-dot"') == fretted
 
 
 def test_open_string_marker_present():

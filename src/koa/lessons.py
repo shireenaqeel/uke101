@@ -181,7 +181,7 @@ def build_song_plan(song: dict, total_days: int, learned=()) -> list[dict]:
 
     finale = {
         "kind": "song",
-        "title": f"Performance day: {title} 🎤",
+        "title": f"Performance day: {title}",
         "tip": "Play it three times start to finish. Don't stop for mistakes — that's "
                "the difference between practising and performing.",
         "world": 0,
@@ -262,8 +262,8 @@ def song_world(song: dict) -> dict:
     return {
         "name": song["title"],
         "subtitle": f"Song quest · {song['artist']}",
-        "emoji": "🎵",
-        "deco": ["🎵", "🎶", "⭐", "🌙"],
+        "emoji": "",
+        "deco": [],
         "bg": "linear-gradient(180deg,#E8E2D6,#D8CFBF)",
     }
 

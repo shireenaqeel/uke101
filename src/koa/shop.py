@@ -89,9 +89,9 @@ def can_buy(item: dict, ctx: dict) -> tuple[bool, str]:
     elif item["id"] in ctx["owned"]:
         return False, "Already yours."
     if not is_unlocked(item, ctx):
-        return False, "🔒 " + item["unlock"][2]
+        return False, item["unlock"][2]
     if ctx["leaves"] < item["cost"]:
-        return False, f"Need {item['cost'] - ctx['leaves']} more 🍃"
+        return False, f"Need {item['cost'] - ctx['leaves']} more leaves"
     return True, ""
 
 
@@ -130,10 +130,10 @@ def buy(item_id: str, ctx: dict) -> tuple[bool, str]:
     db.add_leaves("shop:" + item_id, -item["cost"])
     if item.get("consumable"):
         set_freezes(freezes() + 1)
-        return True, f"{item['icon']} Streak freeze ready — you now hold {freezes()}."
+        return True, f"Streak freeze ready. You now hold {freezes()}."
     db.add_item(item_id)
     equip(item_id)
-    return True, f"{item['icon']} {item['name']} is yours!"
+    return True, f"{item['name']} is yours!"
 
 
 def equip(item_id: str) -> None:

@@ -4,13 +4,12 @@ from html import escape
 from nicegui import ui
 
 from koa import db, songbook, stars
-from koa.pages import fx
+from koa.pages import art, fx
 from koa.data.chords import get_chord
 from koa.data.songs import cumulative_times, primary_line_chords
 from koa.fretboard import render_fretboard
-from koa.pages.common import clamp_bpm, page_header
+from koa.pages.common import clamp_bpm, page_header, page_title, tag
 
-_DIFFICULTY_COLORS = {"easy": "green", "medium": "amber", "hard": "red"}
 
 
 def _lyric_html(line: dict) -> str:
@@ -37,47 +36,61 @@ def build_song_list() -> None:
     board = stars.current_board()
 
     with ui.column().classes("w-full max-w-5xl mx-auto items-center gap-4 p-6"):
-        with ui.row().classes("w-full max-w-5xl items-center justify-between"):
-            ui.label("Songs").classes("text-3xl font-bold")
+        with ui.row().classes("w-full max-w-5xl items-center justify-between no-wrap"):
+            page_title("notes", "Songs", "Play a real song end to end. Lyrics and chords scroll in time.")
             ui.button(
                 "Compose a song", icon="add", on_click=lambda: ui.navigate.to("/composer")
-            ).props("outline")
-        ui.label("Play a real song end to end — lyrics and chords scroll in time.").classes(
-            "text-gray-500"
-        )
-        with ui.row().classes("w-full justify-center gap-4 flex-wrap"):
+            ).props("outline no-wrap").classes("shrink-0")
+        with ui.element("div").classes("w-full grid gap-4").style(
+                "grid-template-columns: repeat(auto-fill, minmax(280px, 1fr))"):
             for song in songbook.all_songs():
-                with ui.card().classes("w-72 gap-2"):
-                    with ui.row().classes("w-full items-center justify-between"):
-                        ui.label(song["title"]).classes("text-lg font-bold")
-                        ui.badge(song["difficulty"], color=_DIFFICULTY_COLORS[song["difficulty"]])
-                    ui.label(song["artist"]).classes("text-sm text-gray-500 -mt-2")
+                with ui.card().classes("gap-2 p-4 koa-lift cursor-pointer").on(
+                        "click", lambda s=song: ui.navigate.to(f"/song/{s['id']}")):
+                    with ui.row().classes("w-full items-center gap-3 no-wrap"):
+                        ui.html(song_cover(song["id"]), sanitize=False).classes("koa-art-wrap")
+                        with ui.column().classes("gap-0 min-w-0"):
+                            ui.label(song["title"]).classes("text-lg font-extrabold leading-tight")
+                            ui.label(song["artist"]).classes("text-sm text-gray-500")
                     with ui.row().classes("gap-1 flex-wrap items-center"):
+                        tag(song["difficulty"], song["difficulty"])
                         for chord in song["chords_used"]:
-                            ui.badge(chord, color="secondary")
+                            tag(chord, "chord")
                         if song.get("is_user_composed"):
-                            ui.badge("My song", color="purple")
-                    if not song["lyrics_included"]:
-                        ui.label("Chord chart only").classes("text-xs text-gray-400")
-                    with ui.row().classes("w-full items-center justify-between"):
+                            tag("My song", "mine")
+                        if not song["lyrics_included"]:
+                            ui.label("Chord chart only").classes("text-xs text-gray-400 ml-1")
+                    ui.space()
+                    with ui.row().classes("w-full items-center justify-between mt-1"):
                         n = board.get("song:" + song["id"])
                         if n is not None:
                             hint, _ = stars.next_step("song:" + song["id"], n)
-                            ui.label(stars.stars_text(n)).classes("text-lg koa-stars").tooltip(
-                                ("Next ★: " if n < 3 else "") + hint)
+                            art.stars_row(n, 22).tooltip(("Next star: " if n < 3 else "") + art.plain(hint))
                         elif song["id"] in completed:
-                            ui.label("✓ completed").classes("text-xs text-green-600")
+                            tag("Completed", "done")
                         else:
                             ui.space()
-                        with ui.row().classes("gap-1"):
-                            if song.get("is_user_composed"):
-                                ui.button(
-                                    icon="delete",
-                                    on_click=lambda s=song: _delete_song(s["id"], s["title"]),
-                                ).props("round flat size=sm color=grey").tooltip("Delete")
+                        if song.get("is_user_composed"):
                             ui.button(
-                                "Open", on_click=lambda s=song: ui.navigate.to(f"/song/{s['id']}")
-                            ).props("size=sm")
+                                icon="delete",
+                                on_click=lambda s=song: _delete_song(s["id"], s["title"]),
+                            ).props("round flat size=sm color=grey").tooltip("Delete").on("click.stop", lambda: None)
+
+
+_COVERS = [("#4E6E8E", "#8FB0CC"), ("#6E9488", "#A9C7B8"), ("#C68E3F", "#F4CF7A"), ("#C25B4C", "#F2A58C"),
+           ("#6E5E8A", "#BBAED0"), ("#3A5571", "#6E9488")]
+
+
+def song_cover(song_id: str, size: int = 58) -> str:
+    """A little 'album cover': a gradient picked from the song id, with notes and a sound wave."""
+    top, bottom = _COVERS[sum(map(ord, song_id)) % len(_COVERS)]
+    return (f'<svg viewBox="0 0 58 58" width="{size}" height="{size}" aria-hidden="true">'
+            f'<defs><linearGradient id="c{song_id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{bottom}"/>'
+            f'<stop offset="1" stop-color="{top}"/></linearGradient></defs>'
+            f'<rect width="58" height="58" rx="16" fill="url(#c{song_id})"/>'
+            f'<circle cx="44" cy="14" r="18" fill="#fff" opacity=".12"/>'
+            f'<path d="M22 40 V18 L40 14 V35" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>'
+            f'<ellipse cx="18.5" cy="40.5" rx="5" ry="4" fill="#fff"/><ellipse cx="36.5" cy="35.5" rx="5" ry="4" fill="#fff"/>'
+            f'</svg>')
 
 
 def _delete_song(song_id: str, title: str) -> None:

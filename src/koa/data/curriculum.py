@@ -145,7 +145,7 @@ def drop(song_id: str, bpm: int, accuracy: int = 75, difficulty: str = "normal")
         "accuracy": accuracy,
         "label": f"Chord Drop: {s['title']} at {bpm} BPM",
         "detail": f"Boss level! Catch the falling leaves — aim for {accuracy}%+. Try "
-                  "🎤 mode to play it on your real ukulele.",
+                  "mic mode to play it on your real ukulele.",
         "minutes": 5,
         "link": _url("/drop", song=song_id, bpm=bpm, difficulty=difficulty),
     }
@@ -239,7 +239,7 @@ LESSONS = [
             "G7 makes a small triangle. Practise placing all three fingers at once "
             "rather than one at a time.",
             [tune(), learn("G7"), switch("C", "G7", 10, 50), switch("F", "G7", 10, 50)]),
-    _lesson(0, "Your first song 🎉",
+    _lesson(0, "Your first song",
             "Slow and steady wins. If a change is late, keep strumming and catch the next one.",
             [tune(), review(["C", "F", "G7"]), song("twinkle", 65),
              drop("twinkle", 60, 70, "easy")]),
@@ -329,7 +329,7 @@ LESSONS = [
     _lesson(3, "Write your own song",
             "Every song you know uses the same chords you now have. Make one that's yours.",
             [tune(), compose(), loop(["C", "Am", "F", "G"], 18, 70)]),
-    _lesson(3, "Grand finale concert 🎤",
+    _lesson(3, "Grand finale concert",
             "Play three songs back to back without stopping. Mistakes are part of a "
             "live show — keep going!",
             [tune(), song("im_yours", 76), song("riptide", 90), song("let_it_be", 72),

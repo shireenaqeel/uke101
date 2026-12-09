@@ -3,9 +3,8 @@ from nicegui import ui
 from koa import db
 from koa.data.chords import get_chord
 from koa.ml import adaptive
-from koa.pages.common import page_header
+from koa.pages.common import page_header, page_title, tag
 
-_DIFFICULTY_COLORS = {"easy": "green", "medium": "amber", "hard": "red"}
 
 
 def build_coach() -> None:
@@ -21,11 +20,8 @@ def build_coach() -> None:
     one_away = adaptive.songs_one_away(learned)
 
     with ui.column().classes("w-full max-w-4xl mx-auto items-stretch gap-6 p-6"):
-        ui.label("What to practice next").classes("text-3xl font-bold self-center")
-        ui.label(
-            "Personalised from your progress — weak spots first, and the chords that open up "
-            "the most new songs."
-        ).classes("text-gray-500 self-center text-center max-w-2xl")
+        page_title("compass", "What to practise next", ("Personalised from your progress — weak spots first, and the chords that open up "
+            "the most new songs."))
 
         # --- learn next chord -----------------------------------------------
         with ui.card().classes("w-full gap-3"):
@@ -37,7 +33,7 @@ def build_coach() -> None:
                         with ui.card().classes("w-56 gap-1 items-start"):
                             with ui.row().classes("w-full items-center justify-between"):
                                 ui.label(rec["chord"]).classes("text-xl font-bold")
-                                ui.badge(rec["difficulty"], color=_DIFFICULTY_COLORS[rec["difficulty"]])
+                                tag(rec["difficulty"], rec["difficulty"])
                             if rec["unlocks"] > 0:
                                 ui.label(
                                     f"Unlocks {rec['unlocks']} new song"
@@ -51,7 +47,7 @@ def build_coach() -> None:
                     "outline size=sm"
                 )
             else:
-                ui.label("You've learned every chord. 🎉").classes("text-gray-500")
+                ui.label("You've learned every chord!").classes("text-gray-500")
 
         # --- weak switch drills ---------------------------------------------
         with ui.card().classes("w-full gap-3"):

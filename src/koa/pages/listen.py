@@ -6,7 +6,7 @@ from koa.fretboard import render_fretboard
 from koa.ml import ear_profile
 from koa.ml.personal import chord_item
 from koa.pages import fx
-from koa.pages.common import page_header
+from koa.pages.common import page_header, page_title
 from koa.pages.mic import record_chord
 
 _CHORD_IDS = [c["id"] for c in CHORDS]
@@ -18,11 +18,8 @@ def build_listen() -> None:
     state = {"target": "C"}
 
     with ui.column().classes("w-full max-w-3xl mx-auto items-center gap-4 p-6"):
-        ui.label("Ear Trainer").classes("text-3xl font-bold")
-        ui.label(
-            "Play a chord on your ukulele and the app listens and tells you what it heard. "
-            "Pick a target, hear it, then strum and check."
-        ).classes("text-gray-500 text-center max-w-2xl")
+        page_title("ear", "Ear Trainer", ("Play a chord on your ukulele and the app listens and tells you what it heard. "
+            "Pick a target, hear it, then strum and check."))
         ui.label(
             "Needs microphone access — allow it when prompted (works on localhost)."
         ).classes("text-xs text-gray-400")
@@ -85,7 +82,7 @@ def calibration_card() -> None:
     state = {"queue": [], "index": 0}
 
     with ui.card().classes("w-full gap-3 p-5 mt-4"):
-        ui.label("🧠 Teach Ukoala your ukulele").classes("text-xl font-bold")
+        ui.label("Teach Ukoala your ukulele").classes("text-xl font-bold")
         ui.label(
             "The recogniser was trained on synthetic chords. Play each chord a few times on your "
             "own uke and it retrains on your instrument, room and mic — then reports how accurate "
@@ -128,7 +125,7 @@ def calibration_card() -> None:
                 ui.label("All takes recorded — retraining…").classes("font-semibold")
                 ear_profile.apply()
                 show_report()
-                ui.notify("Your ear model is personalised 🎉", type="positive")
+                ui.notify("Your ear model is personalised!", type="positive")
                 return
             chord, take = state["queue"][state["index"]]
             ui.label(f"Play {chord} — take {take + 1} of {TAKES_PER_CHORD}  "

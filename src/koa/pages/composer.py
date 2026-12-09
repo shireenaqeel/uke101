@@ -7,7 +7,7 @@ from koa.pages import fx
 from koa.data.chords import CHORDS
 from koa.data.patterns import STRUMMING_PATTERNS
 from koa.metronome import interval_seconds
-from koa.pages.common import page_header
+from koa.pages.common import page_header, page_title
 
 _CHORD_IDS = [c["id"] for c in CHORDS]
 
@@ -19,11 +19,8 @@ def build_composer() -> None:
     preview_audio = ui.audio("").props("preload=auto").classes("hidden")
 
     with ui.column().classes("w-full max-w-4xl mx-auto items-stretch gap-4 p-6"):
-        ui.label("Song Composer").classes("text-3xl font-bold self-center")
-        ui.label(
-            "Build a chord progression, add optional lyrics, then save it — it plays back in "
-            "Song Mode just like the built-in songs."
-        ).classes("text-gray-500 self-center text-center max-w-2xl")
+        page_title("quill", "Song Composer", ("Build a chord progression, add optional lyrics, then save it — it plays back in "
+            "Song Mode just like the built-in songs."))
 
         with ui.row().classes("gap-4 flex-wrap"):
             title_input = ui.input("Title", value="My Song").props("dense").classes("w-56")

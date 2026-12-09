@@ -1,24 +1,39 @@
 from nicegui import ui
 
 from koa import db, gamification, quests, shop, stars
+from koa.pages import art
 from koa.pages.theme import apply_theme
 
-_NAV = [
-    ("Home", "/"),
-    ("Journey", "/journey"),
-    ("Chords", "/library"),
-    ("Coach", "/coach"),
-    ("Switching", "/switching"),
-    ("Strumming", "/strumming"),
-    ("Arcade", "/arcade"),
-    ("Drop", "/drop"),
-    ("Songs", "/songs"),
-    ("Ear", "/listen"),
-    ("Compose", "/composer"),
-    ("Notation", "/notation"),
-    ("Dashboard", "/dashboard"),
-    ("Den", "/den"),
+# (label, path, illustration, one-line description)
+_PLAY = [
+    ("Journey", "/journey", "map", "Your day-by-day lesson plan"),
+    ("Chord Drop", "/drop", "drop", "Catch the falling chords"),
+    ("Strum Arcade", "/arcade", "arcade", "Score, combo, win"),
+    ("Songs", "/songs", "notes", "Play real songs end to end"),
 ]
+_PRACTISE = [
+    ("Chord Library", "/library", "chords", "Learn and hear every chord"),
+    ("Switching", "/switching", "switch", "Change chords smoothly"),
+    ("Strumming", "/strumming", "strum", "Find your rhythm"),
+    ("Ear Trainer", "/listen", "ear", "The app listens to you play"),
+    ("Notation", "/notation", "notation", "Read rhythm, notes and tab"),
+    ("Compose", "/composer", "quill", "Write your own song"),
+    ("Coach", "/coach", "compass", "What to practise next"),
+]
+_YOU = [
+    ("Koala's Den", "/den", "koala", "Shop, stars and trophies"),
+    ("Progress", "/dashboard", "chart", "Scores and history"),
+]
+# Every page, for tiles and tests: label → (path, art, description)
+PAGES = {label: (path, a, desc) for label, path, a, desc in _PLAY + _PRACTISE + _YOU}
+
+# Tints behind each illustration (light, matching its main colour).
+TINT = {"map": "#F3E8D2", "drop": "#E3EEE8", "arcade": "#E3EAF2", "notes": "#ECE6F3", "chords": "#EEF1F3",
+        "switch": "#E8F0EA", "strum": "#F9E6DE", "ear": "#F7E8E3", "notation": "#EEF1F3", "quill": "#ECE6F3",
+        "compass": "#E3EAF2", "koala": "#ECEEEF", "chart": "#F6EEDC", "scroll": "#F6EEDC", "leaf": "#E3EEE8",
+        "star": "#F8EED6", "flame": "#F9E6DE", "level": "#E3EAF2", "target": "#F9E6DE", "bolt": "#F8EED6",
+        "mic": "#E3EAF2", "trophy": "#F8EED6", "chest": "#F3E8D2", "palette": "#F3E8D2", "ice": "#E6F3F8",
+        "tuning": "#E3EAF2", "review": "#E3EAF2", "uke": "#F8EED6", "metronome": "#F3E8D2"}
 
 
 def clamp_bpm(value, low: int, high: int, default: int) -> int:
@@ -30,27 +45,77 @@ def clamp_bpm(value, low: int, high: int, default: int) -> int:
     return max(low, min(high, bpm))
 
 
+def squircle(name: str, size: int = 56, icon_size: int | None = None, tint: str | None = None):
+    """An illustration sitting in a soft tinted rounded square."""
+    box = ui.element("div").classes("koa-squircle").style(
+        f"width:{size}px;height:{size}px;background:{tint or TINT.get(name, '#EEF1F3')}")
+    with box:
+        art.icon(name, icon_size or int(size * .68))
+    return box
+
+
+def tag(text: str, kind: str = "chord"):
+    """A soft pill label (difficulty, chord name, status)."""
+    return ui.label(text).classes(f"koa-tag koa-tag-{kind}")
+
+
+def page_title(name: str, title: str, subtitle: str = "", eyebrow: str = "") -> None:
+    """Shared page heading: illustration + display title + one-line subtitle."""
+    with ui.row().classes("w-full items-center gap-4 no-wrap koa-fade-up"):
+        squircle(name, 64)
+        with ui.column().classes("gap-0"):
+            if eyebrow:
+                ui.label(eyebrow).classes("koa-eyebrow")
+            ui.label(title).classes("koa-page-title")
+            if subtitle:
+                ui.label(subtitle).classes("text-gray-500")
+
+
+def _menu(label: str, name: str, items: list, active_path: str) -> None:
+    active = any(path == active_path for _, path, _, _ in items)
+    with ui.element("div").classes("koa-navbtn" + (" active" if active else "")):
+        art.icon(name, 22)
+        ui.label(label)
+        ui.icon("expand_more", size="18px").classes("-ml-1 opacity-60")
+        with ui.menu().classes("koa-menu").props("transition-show=jump-down transition-hide=jump-up"):
+            for text, path, a, desc in items:
+                with ui.menu_item(on_click=lambda p=path: ui.navigate.to(p)):
+                    with ui.row().classes("items-center gap-3 no-wrap"):
+                        squircle(a, 40, 28)
+                        with ui.column().classes("gap-0"):
+                            ui.label(text).classes("font-bold" + (" text-primary" if path == active_path else ""))
+                            ui.label(desc).classes("koa-menu-desc")
+
+
+def _link(label: str, path: str, name: str, active_path: str) -> None:
+    with ui.link(target=path).classes("koa-navbtn" + (" active" if path == active_path else "")):
+        art.icon(name, 22)
+        ui.label(label)
+
+
 def page_header(active_path: str) -> None:
     apply_theme()
 
-    level = gamification.level_info(db.get_total_xp())
-    streak = db.get_streak()["current"]
+    with ui.row().classes("koa-nav w-full items-center gap-3 px-5 py-2 flex-wrap justify-between"):
+        with ui.row().classes("koa-navlinks items-center gap-1 no-wrap"):
+            with ui.link(target="/").classes("koa-brand flex items-center gap-2 mr-3"):
+                art.icon("koala", 34)
+                ui.label("Ukoala")
+            _link("Home", "/", "home", active_path)
+            _link("Journey", "/journey", "map", active_path)
+            _menu("Play", "drop", _PLAY[1:], active_path)
+            _menu("Practise", "chords", _PRACTISE, active_path)
+            _link("Den", "/den", "koala", active_path)
+            _link("Progress", "/dashboard", "chart", active_path)
 
-    with ui.row().classes(
-        "koa-nav w-full items-center gap-2 px-4 py-2 flex-wrap justify-between"
-    ):
-        with ui.row().classes("items-center gap-3 flex-wrap"):
-            ui.label("🐨 Ukoala").classes("koa-brand text-xl")
-            with ui.row().classes("items-center gap-1 flex-wrap"):
-                for label, path in _NAV:
-                    cls = "koa-navlink" + (" koa-navlink-active" if path == active_path else "")
-                    ui.link(label, path).classes(cls)
         @ui.refreshable
         def hud() -> None:
             with ui.row().classes("items-center gap-2"):
-                for text, colour, tip, link in hud_items():
-                    with ui.link(target=link).classes("koa-hud-link"):
-                        ui.label(text).classes("koa-hud").style(f"background:{colour}").tooltip(tip)
+                for name, text, tip, link in hud_items():
+                    with ui.link(target=link).classes("koa-stat"):
+                        art.icon(name, 24)
+                        ui.label(text)
+                        ui.tooltip(tip)
 
         hud()
         ui.context.client.koa_refresh_hud = hud.refresh
@@ -64,21 +129,21 @@ def refresh_hud() -> None:
 
 
 def hud_items() -> list[tuple[str, str, str, str]]:
-    """(text, colour, tooltip, link) for each chip in the header."""
+    """(illustration, text, tooltip, link) for each stat pill in the header."""
     level = gamification.level_info(db.get_total_xp())
     streak = db.get_streak()["current"]
     freezes = shop.freezes()
     board = stars.current_board()
     try:
         q = quests.status()
-        quest_text = f"📜 {q['claimed']}/{len(q['quests'])}"
+        quest_text = f"{q['claimed']}/{len(q['quests'])}"
     except Exception:  # never let the quest board break a page header
-        quest_text = "📜"
+        quest_text = "–"
     return [
-        (f"⭐ Lv {level['level']}", "#4E6E8E", f"{level['title']} · {level['total_xp']} XP", "/den"),
-        (f"🔥 {streak}" + (f" 🧊{freezes}" if freezes else ""), "#C79A5B",
-         "Day streak" + (f" · {freezes} streak freeze(s) ready" if freezes else ""), "/den"),
-        (quest_text, "#6E9488", "Today's quests", "/"),
-        (f"🍃 {db.get_leaves()}", "#7E9A72", "Leaves — spend them in the Koala's Den", "/den"),
-        (f"★ {sum(board.values())}", "#B08A3E", f"Stars collected (of {stars.max_stars()})", "/den"),
+        ("level", f"Lv {level['level']}", f"{level['title']} · {level['total_xp']} XP", "/den"),
+        ("flame", str(streak) + (f" +{freezes}" if freezes else ""),
+         f"{streak}-day streak" + (f" · {freezes} streak freeze(s) ready" if freezes else ""), "/den"),
+        ("scroll", quest_text, "Today's quests claimed", "/"),
+        ("leaf", str(db.get_leaves()), "Leaves: spend them in the Koala's Den", "/den"),
+        ("star", str(sum(board.values())), f"Stars collected (of {stars.max_stars()})", "/den"),
     ]

@@ -5,6 +5,7 @@ from nicegui import ui
 from koa.data.drills import drill_labels
 from koa.data.patterns import PATTERNS_BY_ID
 from koa.ml import ear_profile, learning_curve, personal, tempo
+from koa.pages import art
 
 
 def coach_pick_card(models: dict) -> None:
@@ -13,7 +14,9 @@ def coach_pick_card(models: dict) -> None:
         return
     pick = personal.coach_pick(models, personal.now_utc())
     with ui.card().classes("w-full gap-2 p-4 mt-3").style("border:2px dashed rgba(78,110,142,.35)"):
-        ui.label("🧠 Coach's pick · bonus review").classes("text-sm font-bold text-primary uppercase")
+        with ui.row().classes("items-center gap-2"):
+            art.icon("brain", 22)
+            ui.label("Coach's pick · bonus review").classes("koa-eyebrow")
         if pick is None:
             ui.label("Nothing you've practised is fading yet — your memory model says it's all "
                      "still solid.").classes("text-sm text-gray-500")
@@ -43,7 +46,7 @@ def _item_name(item: str) -> str:
 
 def insights_panel(models: dict) -> None:
     """Shows what each model currently believes, in plain language."""
-    with ui.expansion("🧠 What Ukoala has learned about you", icon=None).classes(
+    with ui.expansion("What Ukoala has learned about you", icon="psychology").classes(
         "w-full mt-3 rounded-2xl"
     ).style("background:#FDFBF6"):
         ui.label(

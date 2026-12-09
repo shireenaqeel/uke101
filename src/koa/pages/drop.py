@@ -14,8 +14,9 @@ from koa.data.songs import SONGS, SONGS_BY_ID
 from koa.fretboard import render_fretboard
 from koa.ml import personal, tempo
 from koa.ml.recognition import extract_chroma, get_recognizer
-from koa.pages import fx
-from koa.pages.common import clamp_bpm, page_header
+from koa.pages import art, fx
+from koa.pages.common import clamp_bpm, page_header, page_title
+from koa.pages.mascot import outfit_layer_svg
 
 _JS = Path(__file__).resolve().parent.parent / "static" / "chord_drop.js"
 _LOOPS = {"-".join(d["chords"]): d["label"] for d in DRILLS}
@@ -50,13 +51,10 @@ def build_drop(song: str | None = None, loop: str | None = None, difficulty: str
 
     with ui.column().classes("w-full max-w-6xl mx-auto gap-4 p-6"):
         with ui.row().classes("w-full items-end justify-between flex-wrap gap-2"):
-            with ui.column().classes("gap-0"):
-                ui.label("🍃 Chord Drop").classes("text-3xl font-bold")
-                ui.label(
-                    "Leaves fall in time with the strums — coloured bands show which chord to hold, "
-                    "and the NEXT card shows the change coming. Tap along, or switch on 🎤 and play "
-                    "your real ukulele."
-                ).classes("text-gray-500 max-w-2xl")
+            page_title("drop", "Chord Drop",
+                       "Leaves fall in time with the strums. Coloured bands show which chord to hold, and "
+                       "the NEXT card shows the change coming. Tap along, or switch to Play my uke and "
+                       "strum your real ukulele.")
 
         with ui.row().classes("w-full gap-6 items-start flex-wrap"):
             # ---------------------------------------------------------- settings
@@ -76,7 +74,7 @@ def build_drop(song: str | None = None, loop: str | None = None, difficulty: str
                             "label-always"
                         ).classes("flex-1")
                     tuned = ui.button("", on_click=lambda: use_tuned()).props("flat dense size=sm no-caps")
-                    mode_toggle = ui.toggle({"tap": "⌨️ Tap", "mic": "🎤 Play my uke"}, value=state["mode"])
+                    mode_toggle = ui.toggle({"tap": "Tap keys", "mic": "Play my uke"}, value=state["mode"])
                     metro = ui.switch("Metronome click", value=state["metronome"])
                     mode_note = ui.label("").classes("text-xs text-gray-500")
                 legend = ui.row().classes("w-full gap-2 flex-wrap justify-center drop-legend")
@@ -122,7 +120,7 @@ def build_drop(song: str | None = None, loop: str | None = None, difficulty: str
         model = personal.tempo_model_for(models(), chart["pattern_id"])
         if model is not None:
             rec = tempo.recommend_bpm(model, 0.8, drop.MIN_BPM, drop.MAX_BPM)
-            tuned.text = f"🧠 Use my sweet-spot tempo ({rec} BPM, ~80% predicted)"
+            tuned.text = f"Use my sweet-spot tempo ({rec} BPM, ~80% predicted)"
             tuned.set_visibility(True)
             state["recommended"] = rec
         else:
@@ -216,7 +214,7 @@ def build_drop(song: str | None = None, loop: str | None = None, difficulty: str
         results.clear()
         if payload.get("demo"):
             with results:
-                ui.label("That's how it should sound — press Play and have a go! 🐨").classes(
+                ui.label("That's how it should sound. Press Play and have a go!").classes(
                     "text-center text-gray-500")
             return
         outcome = record_round(chart, payload.get("taps") or [], payload.get("mode", "tap"),
@@ -250,8 +248,8 @@ def build_drop(song: str | None = None, loop: str | None = None, difficulty: str
         if off is None:
             ui.notify("Calibration needs a few taps near the clicks — try again.", type="warning")
         else:
-            ui.notify(f"Timing calibrated ({abs(off) * 1000:.0f} ms {'late' if off >= 0 else 'early'} "
-                      "— corrected from now on) ✓", type="positive")
+            fx.toast("clock", "Timing calibrated",
+                     f"{abs(off) * 1000:.0f} ms {'late' if off >= 0 else 'early'}, corrected from now on", "slate")
 
     ui.on("drop_done", on_done)
     ui.on("drop_chord", on_chord)
@@ -296,12 +294,7 @@ def _skin() -> dict:
     """The koala's outfit and scene from the Koala's Den, for the canvas."""
     outfit = shop.outfit()
     return {"scene": outfit.get("scene"), "uke": shop.UKE_COLOURS.get(outfit.get("uke")),
-            "hat": _CANVAS_HATS.get(outfit.get("hat")), "glasses": outfit.get("glasses")}
-
-
-# The canvas koala is tiny, so hats are drawn as emoji.
-_CANVAS_HATS = {"hat_beanie": "🧢", "hat_party": "🎉", "hat_flowers": "🌸", "hat_straw": "👒",
-                "hat_headphones": "🎧", "hat_crown": "👑"}
+            "layer": outfit_layer_svg(outfit)}
 
 
 def _award() -> dict:
@@ -323,19 +316,21 @@ def _results_card(result: dict, mode: str, checks: dict, chart: dict) -> None:
         if mode == "mic" and checks:
             right = sum(ch["ok"] for ch in checks.values())
             wrong = sorted({f"{ch['chord']} (heard {ch['heard']})" for ch in checks.values() if not ch["ok"]})
-            ui.label(f"🎤 Chords that sounded right: {right}/{len(checks)}").classes("font-semibold")
+            ui.label(f"Chords that sounded right: {right}/{len(checks)}").classes("font-semibold")
             if wrong:
                 ui.label("Check these shapes: " + ", ".join(wrong)).classes("text-sm text-gray-500")
         if chart["id"].startswith("song:"):
             item = chart["id"]
             n = stars.current_board().get(item, 0)
             hint, _ = stars.next_step(item, n)
-            ui.label(f"{stars.stars_text(n)}").classes("text-3xl koa-stars mt-1")
-            ui.label(("Next ★: " + hint) if n < 3 else "All three stars on this song!").classes(
+            art.stars_row(n, 34).classes("mt-1")
+            ui.label(("Next star: " + art.plain(hint)) if n < 3 else "All three stars on this song!").classes(
                 "text-sm text-gray-500")
         tip = _tip(result, mode, chart)
         if tip:
-            ui.label(f"🐨 {tip}").classes("text-sm mt-1")
+            with ui.row().classes("items-center gap-2 mt-1 no-wrap"):
+                art.icon("koala", 26)
+                ui.label(tip).classes("text-sm")
 
 
 def _tip(result: dict, mode: str, chart: dict) -> str:
@@ -347,5 +342,5 @@ def _tip(result: dict, mode: str, chart: dict) -> str:
     if result["accuracy"] < 0.5:
         return "Lower the tempo by 10–15 BPM — clean and slow beats fast and messy."
     if mode == "tap":
-        return "Nice! When it feels easy, switch on 🎤 and play it on your real ukulele."
+        return "Nice! When it feels easy, switch to Play my uke and play it on your real ukulele."
     return "Keep going — each round teaches your tempo model a little more about you."

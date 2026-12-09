@@ -4,7 +4,7 @@ from koa import db
 from koa.data.notation import NOTATION_DRILLS, NOTATION_TRACKS, get_track_drills
 from koa.pages import fx
 from koa.notation import render_notation
-from koa.pages.common import page_header
+from koa.pages.common import page_header, page_title
 
 _TRACKS_BY_ID = {t["id"]: t for t in NOTATION_TRACKS}
 
@@ -22,11 +22,8 @@ def build_notation_home() -> None:
     progress = db.get_notation_progress()
 
     with ui.column().classes("w-full max-w-4xl mx-auto items-center gap-4 p-6"):
-        ui.label("Notation Reading").classes("text-3xl font-bold")
-        ui.label(
-            "An optional track for going beyond chord charts. Short drills — read a symbol, "
-            "identify it, get instant feedback. Practice in quick isolated reps."
-        ).classes("text-gray-500 text-center max-w-2xl")
+        page_title("notation", "Notation Reading", ("An optional track for going beyond chord charts. Short drills — read a symbol, "
+            "identify it, get instant feedback. Practice in quick isolated reps."))
 
         with ui.row().classes("w-full justify-center gap-4 flex-wrap"):
             for track in NOTATION_TRACKS:

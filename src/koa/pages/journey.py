@@ -15,8 +15,8 @@ from koa import db, gamification, lessons
 from koa.data import curriculum
 from koa.data.songs import SONGS, SONGS_BY_ID
 from koa.ml import personal
-from koa.pages import fx
-from koa.pages.common import page_header
+from koa.pages import art, fx
+from koa.pages.common import page_header, page_title, squircle
 from koa.pages.insights import coach_pick_card, insights_panel
 from koa.pages.mascot import koala_svg
 from koa.pages.mic import record_chord
@@ -26,10 +26,7 @@ MAP_WIDTH = 420
 NODE_GAP = 104
 BANNER_HEIGHT = 96
 AMPLITUDE = 118
-_KIND_ICON = {
-    "setup": "🎚️", "learn": "🎸", "review": "🔁", "switch": "🔀", "strum": "🪕",
-    "arcade": "🕹️", "drop": "🍃", "song": "🎶", "ear": "👂", "notation": "🎼", "compose": "✍️",
-}
+_SONG_PROPS = ["notes", "star", "sparkle", "moon"]
 
 _CSS = """
 .jr-map { position: relative; width: %(w)spx; margin: 0 auto; border-radius: 26px; overflow: hidden;
@@ -38,8 +35,8 @@ _CSS = """
 .jr-banner { position: absolute; left: 50%%; transform: translateX(-50%%); white-space: nowrap;
   background: #FDFBF6; border-radius: 16px; padding: 8px 18px; text-align: center;
   box-shadow: 0 6px 16px rgba(60,70,80,.15); border: 2px solid rgba(78,110,142,.15); }
-.jr-deco { position: absolute; font-size: 30px; opacity: .75; pointer-events: none;
-  animation: jr-sway 5s ease-in-out infinite; }
+.jr-deco { position: absolute; opacity: .9; pointer-events: none; transform-origin: 50%% 100%%;
+  animation: jr-sway 5s ease-in-out infinite; filter: drop-shadow(0 3px 3px rgba(60,70,80,.12)); }
 @keyframes jr-sway { 0%%,100%% { transform: rotate(-4deg); } 50%% { transform: rotate(4deg); } }
 .jr-node { position: absolute; width: 66px; height: 66px; margin: -33px 0 0 -33px;
   border-radius: 50%%; display: flex; align-items: center; justify-content: center;
@@ -55,14 +52,20 @@ _CSS = """
 .jr-locked { background: #D9D3C7; color: #9b927f; }
 .jr-boss { border-radius: 22px; }
 .jr-practice { width: 54px; height: 54px; margin: -27px 0 0 -27px; font-size: 16px; }
-.jr-badge { position: absolute; top: -8px; right: -8px; font-size: 18px; }
+.jr-badge { position: absolute; top: -10px; right: -10px; }
+.jr-banner-row { display: flex; align-items: center; gap: 10px; text-align: left; }
+.jr-layout { display: grid; grid-template-columns: 440px minmax(0, 1fr); gap: 28px; align-items: start; }
+.jr-side { position: sticky; top: 84px; display: flex; flex-direction: column; gap: 14px; }
+@media (max-width: 980px) { .jr-layout { grid-template-columns: 1fr; } .jr-side { position: static; order: -1; } }
+.jr-task { border-radius: 16px; padding: 10px 10px 10px 6px; transition: background .15s ease; }
+.jr-task:hover { background: rgba(78,110,142,.05); }
 .jr-koala { position: absolute; pointer-events: none; z-index: 5; }
 .jr-koala svg { animation: koala-bob 1.6s ease-in-out infinite; }
-.jr-tip { background: #EEF1F3; border-radius: 14px; padding: 10px 14px; }
+.jr-tip { background: #EEF1F3; border-radius: 16px; padding: 10px 14px; }
 .jr-task-done .jr-task-label { text-decoration: line-through; opacity: .55; }
 .jr-plan-card { cursor: pointer; }
 .jr-tuned { font-size: 11px; color: #4E6E8E; background: rgba(78,110,142,.10);
-  border-radius: 8px; padding: 2px 8px; margin-top: 2px; }
+  border-radius: 8px; padding: 2px 8px 2px 4px; margin-top: 4px; display: inline-flex; align-items: center; gap: 4px; }
 """ % {"w": MAP_WIDTH}
 
 
@@ -140,10 +143,9 @@ def _complete_day(plan: dict, day_index: int) -> None:
     progress = lessons.plan_progress(days, db.get_done_tasks(plan["id"]))
     if progress["finished"]:
         fx.celebrate(gamification.award("plan_finished"))
-        ui.notify(f"You finished {plan['title']}! 🎓", type="positive", position="center",
-                  timeout=6000)
+        fx.toast("cap", "Journey complete!", f"You finished {art.plain(plan['title'])}", "slate", 6000)
     else:
-        ui.notify(f"Level {day_index + 1} cleared! 🌟", position="top", type="positive")
+        fx.toast("star", f"Level {day_index + 1} cleared!", "On to the next one", "honey", 3500)
 
 
 def day_panel(plan: dict, day_index: int, editable: bool, on_change, models: dict | None = None) -> None:
@@ -166,29 +168,32 @@ def day_panel(plan: dict, day_index: int, editable: bool, on_change, models: dic
             ui.label(f"Day {day_index + 1} · {_day_date(plan, day_index)}").classes(
                 "text-xs text-gray-400 uppercase tracking-wide"
             )
-            ui.label(day["title"]).classes("text-xl font-bold")
-        ui.label(f"⏱ ~{minutes} min").classes("text-sm text-gray-500")
+            ui.label(art.plain(day["title"])).classes("text-xl font-bold")
+        with ui.element("div").classes("koa-chip"):
+            art.icon("clock", 16)
+            ui.label(f"~{minutes} min")
 
     with ui.row().classes("jr-tip w-full items-start gap-2 no-wrap"):
         ui.html(koala_svg(38), sanitize=False)
-        ui.label(day["tip"]).classes("text-sm")
+        ui.label(art.plain(day["tip"])).classes("text-sm")
 
     for t_index, task in enumerate(day["tasks"]):
         is_done = (day_index, t_index) in done
         row = ui.row().classes(
-            "w-full items-center gap-2 no-wrap py-1" + (" jr-task-done" if is_done else "")
+            "jr-task w-full items-center gap-2 no-wrap" + (" jr-task-done" if is_done else "")
         )
         with row:
             box = ui.checkbox(value=is_done)
             if not editable or sealed:
                 box.props("disable")
+            squircle(art.KIND_ART.get(task["kind"], "star"), 40)
             with ui.column().classes("gap-0 flex-1"):
-                ui.label(f"{_KIND_ICON.get(task['kind'], '•')} {task['label']}").classes(
-                    "jr-task-label font-semibold"
-                )
-                ui.label(task["detail"]).classes("text-xs text-gray-500")
+                ui.label(art.plain(task["label"])).classes("jr-task-label font-bold")
+                ui.label(art.plain(task["detail"])).classes("text-xs text-gray-500")
                 if task.get("tuned") and editable and not sealed:
-                    ui.label(f"🧠 {task['tuned']}").classes("jr-tuned")
+                    with ui.element("div").classes("jr-tuned"):
+                        art.icon("brain", 16)
+                        ui.label(task["tuned"])
             if task["kind"] == "learn" and editable and not sealed and not is_done:
                 ui.button(icon="mic", on_click=lambda i=t_index, t=task, b=box: mic_check(i, t, b)).props(
                     "dense round flat color=primary size=sm"
@@ -219,7 +224,7 @@ def day_panel(plan: dict, day_index: int, editable: bool, on_change, models: dic
 
     async def mic_check(t_index: int, task: dict, box) -> None:
         chord = task["chord"]
-        ui.notify(f"Listening… strum {chord} now 🎤", position="top", timeout=1800)
+        ui.notify(f"Listening… strum {chord} now", position="top", timeout=1800)
         result = await record_chord()
         if "error" in result:
             ui.notify(result["error"], type="warning")
@@ -230,16 +235,20 @@ def day_panel(plan: dict, day_index: int, editable: bool, on_change, models: dic
         db.log_event(personal.chord_item(chord), 1.0 if ok else 0.0, "journey-mic")
         if ok:
             mic_logged.add(t_index)
-            ui.notify(f"Heard a clean {chord} ({conf:.0%} sure) — ticked ✓", type="positive")
+            fx.toast("check", f"Heard a clean {chord}", f"{conf:.0%} sure. Ticked!", "euc")
             box.value = True
         else:
             ui.notify(f"Sounded like {heard} ({conf:.0%}). Check each string rings, then try again.",
                       type="warning", timeout=4000)
 
     if sealed:
-        ui.label("✅ Level cleared").classes("text-positive font-semibold")
+        with ui.row().classes("items-center gap-2"):
+            art.icon("check", 26)
+            ui.label("Level cleared").classes("font-bold").style("color:var(--euc-d)")
     elif not editable:
-        ui.label("🔒 Finish the earlier days to unlock this one.").classes("text-sm text-gray-500")
+        with ui.row().classes("items-center gap-2"):
+            art.icon("lock", 24)
+            ui.label("Finish the earlier days to unlock this one.").classes("text-sm text-gray-500")
 
 
 # --------------------------------------------------------------------------- #
@@ -261,15 +270,12 @@ def build_journey() -> None:
     @ui.refreshable
     def header() -> None:
         progress = lessons.plan_progress(plan["days"], db.get_done_tasks(plan["id"]))
-        with ui.card().classes("w-full gap-2 p-4"):
-            with ui.row().classes("w-full items-center justify-between flex-wrap gap-2"):
-                with ui.column().classes("gap-0"):
-                    ui.label(plan["title"]).classes("text-2xl font-bold")
-                    ui.label(
-                        f"Started {lessons.scheduled_date(plan['start_date'], 0).strftime('%d %b %Y')}"
-                        f" · {progress['completed']}/{progress['total']} levels cleared"
-                    ).classes("text-sm text-gray-500")
-                ui.button("Plans", icon="map", on_click=lambda: ui.navigate.to("/plans")).props(
+        with ui.card().classes("w-full gap-3 p-5"):
+            with ui.row().classes("w-full items-center justify-between no-wrap gap-2"):
+                page_title("map", art.plain(plan["title"]),
+                           f"Started {lessons.scheduled_date(plan['start_date'], 0).strftime('%d %b %Y')}"
+                           f" · {progress['completed']}/{progress['total']} levels cleared", "Your journey")
+                ui.button("Plans", icon="swap_horiz", on_click=lambda: ui.navigate.to("/plans")).props(
                     "outline"
                 )
             ui.linear_progress(value=progress["fraction"], show_value=False).props(
@@ -285,7 +291,7 @@ def build_journey() -> None:
                     ui.button("Reschedule from today", on_click=lambda: reschedule(progress["current"])
                               ).props("flat dense size=sm")
             elif offset < 0:
-                ui.label(f"You're {-offset} day{'s' if offset != -1 else ''} ahead of schedule 🚀").classes(
+                ui.label(f"You're {-offset} day{'s' if offset != -1 else ''} ahead of schedule. Nice!").classes(
                     "text-sm text-gray-500"
                 )
 
@@ -300,7 +306,9 @@ def build_journey() -> None:
         with ui.card().classes("w-full gap-3 p-5"):
             if progress["finished"]:
                 ui.html(koala_svg(120), sanitize=False).classes("self-center koala-bob")
-                ui.label("Journey complete! 🎓").classes("text-2xl font-bold self-center")
+                with ui.row().classes("items-center gap-2 self-center"):
+                    art.icon("cap", 36)
+                    ui.label("Journey complete!").classes("text-2xl font-bold")
                 ui.label("Every level cleared. Start a song quest or a new plan to keep going.").classes(
                     "text-gray-500 text-center"
                 )
@@ -308,7 +316,9 @@ def build_journey() -> None:
                     "self-center"
                 )
                 return
-            ui.label("🎯 Today's quest").classes("text-sm font-bold text-primary uppercase")
+            with ui.row().classes("items-center gap-2"):
+                art.icon("target", 22)
+                ui.label("Today's lesson").classes("koa-eyebrow")
             day_panel(plan, progress["current"], True, refresh_all, models["value"])
         coach_pick_card(models["value"])
 
@@ -334,16 +344,20 @@ def build_journey() -> None:
                 if i % 2:
                     continue
                 world = plan["worlds"][days[i]["world"]]
-                side = 34 if node["x"] > MAP_WIDTH / 2 else MAP_WIDTH - 64
-                ui.label(world["deco"][(i // 2) % len(world["deco"])]).classes("jr-deco").style(
-                    f"left:{side}px;top:{node['y'] - 18}px;animation-delay:{(i % 5) * .7}s"
+                props = art.WORLD_PROPS.get(world["name"], _SONG_PROPS)
+                side = 26 if node["x"] > MAP_WIDTH / 2 else MAP_WIDTH - 74
+                ui.html(art.svg(props[(i // 2) % len(props)], 48), sanitize=False).classes("jr-deco").style(
+                    f"left:{side}px;top:{node['y'] - 26}px;animation-delay:{(i % 5) * .7}s"
                 )
             ui.html(_path_svg(nodes, layout["height"], done_upto), sanitize=False)
             for band in layout["bands"]:
                 world = plan["worlds"][band["world"]]
-                with ui.element("div").classes("jr-banner").style(f"top:{band['banner_y'] - 4}px"):
-                    ui.label(f"{world['emoji']} {world['name']}").classes("font-bold text-lg")
-                    ui.label(world["subtitle"]).classes("text-xs text-gray-500")
+                with ui.element("div").classes("jr-banner").style(f"top:{band['banner_y'] - 8}px"):
+                    with ui.element("div").classes("jr-banner-row"):
+                        art.icon(art.WORLD_ART.get(world["name"], "notes"), 40)
+                        with ui.column().classes("gap-0"):
+                            ui.label(world["name"]).classes("font-extrabold text-lg leading-tight")
+                            ui.label(world["subtitle"]).classes("text-xs text-gray-500")
 
             for i, node in enumerate(nodes):
                 state = "done" if cleared[i] else ("current" if i == current else "locked")
@@ -355,13 +369,15 @@ def build_journey() -> None:
                 with ui.element("div").classes(f"{cls} jr-node-{i}").style(
                     f"left:{node['x']}px;top:{node['y']}px"
                 ).on("click", lambda i=i: open_day(i)):
-                    ui.label("🔁" if days[i]["kind"] == "practice" and state == "locked"
-                             else str(i + 1))
+                    if days[i]["kind"] == "practice" and state == "locked":
+                        art.icon("review", 26)
+                    else:
+                        ui.label(str(i + 1))
                     if state == "done":
-                        ui.label("⭐").classes("jr-badge")
+                        art.icon("star", 26).classes("jr-badge")
                     elif _is_boss(days, i):
-                        ui.label("🏆" if state != "locked" else "🔒").classes("jr-badge")
-                    ui.tooltip(days[i]["title"])
+                        art.icon("trophy" if state != "locked" else "lock", 26).classes("jr-badge")
+                    ui.tooltip(art.plain(days[i]["title"]))
 
             koala_at = nodes[current if current is not None else -1]
             dx = -96 if koala_at["x"] > MAP_WIDTH / 2 else 46
@@ -392,14 +408,13 @@ def build_journey() -> None:
         world_map.refresh()
 
     dialog_host = ui.element("div")
-    with ui.column().classes("w-full max-w-6xl mx-auto gap-4 p-6"):
+    with ui.column().classes("w-full max-w-6xl mx-auto gap-5 p-6"):
         header()
-        with ui.row().classes("w-full gap-6 items-start justify-center flex-wrap-reverse"):
+        # Map on the left, today's lesson pinned on the right (on phones: lesson first).
+        with ui.element("div").classes("jr-layout w-full"):
             with ui.column().classes("items-center"):
                 world_map()
-            with ui.column().classes("flex-1 min-w-[320px] max-w-xl").style(
-                "position:sticky;top:72px"
-            ):
+            with ui.element("div").classes("jr-side"):
                 quest()
                 insights_panel(models["value"])
 
@@ -436,7 +451,7 @@ def _sync_auto_ticks(plan: dict, models: dict) -> None:
         db.set_task_done(plan["id"], current, i)
     if fresh:
         names = ", ".join(day["tasks"][i]["label"] for i in fresh)
-        ui.notify(f"Auto-checked from your results: {names} ✓", type="positive",
+        ui.notify(f"Auto-checked from your results: {names}", type="positive",
                   position="top", timeout=4000)
         if lessons.is_day_done(plan["days"], db.get_done_tasks(plan["id"]), current):
             _complete_day(plan, current)
@@ -445,7 +460,7 @@ def _sync_auto_ticks(plan: dict, models: dict) -> None:
 def _empty_state() -> None:
     with ui.column().classes("w-full max-w-3xl mx-auto items-center gap-4 p-6"):
         ui.html(koala_svg(150), sanitize=False).classes("koala-bob")
-        ui.label("Your ukulele journey starts here").classes("text-3xl font-bold text-center")
+        ui.label("Your ukulele journey starts here").classes("text-4xl text-center")
         ui.label(
             "Pick a plan and follow one short lesson a day. Each day is a level on the map — "
             "clear it to move the koala forward."
@@ -490,11 +505,9 @@ def build_plans() -> None:
     today = date.today().isoformat()
 
     with ui.column().classes("w-full max-w-5xl mx-auto gap-5 p-6"):
-        ui.label("Choose your plan").classes("text-3xl font-bold")
-        ui.label(
-            "One short lesson a day. Every task opens the right trainer with the chords and "
-            "tempo already set — tick it off when you're done."
-        ).classes("text-gray-500")
+        page_title("map", "Choose your plan",
+                   "One short lesson a day. Every task opens the right trainer with the chords and "
+                   "tempo already set. Tick it off when you're done.")
         start_input = ui.input("Start date", value=today).props("type=date dense").classes("w-48")
 
         with ui.row().classes("w-full gap-4 items-stretch flex-wrap"):
@@ -504,8 +517,10 @@ def build_plans() -> None:
                      "to stick. Recommended for complete beginners."),
             ]:
                 summary = course_summary(lessons.build_course(total))
-                with ui.card().classes("flex-1 min-w-[260px] gap-2 p-5"):
-                    ui.label(f"🗺️ {total}-Day Journey").classes("text-xl font-bold")
+                with ui.card().classes("flex-1 min-w-[260px] gap-2 p-5 koa-lift"):
+                    with ui.row().classes("items-center gap-3"):
+                        squircle("island" if total == 30 else "hills", 52)
+                        ui.label(f"{total}-Day Journey").classes("text-2xl")
                     ui.label(blurb).classes("text-sm text-gray-500")
                     ui.label(
                         f"{summary['chords']} chords · {summary['songs']} songs · "
@@ -518,9 +533,9 @@ def build_plans() -> None:
                     ).props("unelevated")
 
         with ui.card().classes("w-full gap-3 p-5"):
-            ui.label("🎵 Song quest — learn one song in a set number of days").classes(
-                "text-xl font-bold"
-            )
+            with ui.row().classes("items-center gap-3"):
+                squircle("notes", 52)
+                ui.label("Song quest: learn one song in a set number of days").classes("text-2xl")
             ui.label(
                 "Builds a plan around the song: the chords you don't know yet, its chord "
                 "changes, its strum, then play-alongs that speed up each day until "
@@ -550,7 +565,7 @@ def build_plans() -> None:
                 preview.clear()
                 with preview:
                     for i, day in enumerate(lessons.build_song_plan(song, total, learned)):
-                        ui.label(f"Day {i + 1}: {day['title']}").classes("text-xs text-gray-500")
+                        ui.label(f"Day {i + 1}: {art.plain(day['title'])}").classes("text-xs text-gray-500")
 
             def song_changed(_=None) -> None:
                 song = SONGS_BY_ID[song_select.value]
@@ -577,7 +592,7 @@ def build_plans() -> None:
                 with ui.card().classes("w-full p-4"):
                     with ui.row().classes("w-full items-center justify-between gap-2 flex-wrap"):
                         with ui.column().classes("gap-0"):
-                            ui.label(plan["title"] + ("  · active" if plan["active"] else "")).classes(
+                            ui.label(art.plain(plan["title"]) + ("  · active" if plan["active"] else "")).classes(
                                 "font-bold"
                             )
                             ui.label(

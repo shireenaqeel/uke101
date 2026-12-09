@@ -7,9 +7,8 @@ from koa.pages import fx
 from koa.data.chords import CHORDS, fingering_text, get_chord
 from koa.fretboard import render_fretboard
 from koa.ml.personal import chord_item
-from koa.pages.common import page_header
+from koa.pages.common import page_header, page_title, tag
 
-_DIFFICULTY_COLORS = {"easy": "green", "medium": "amber", "hard": "red"}
 _audio_cache: dict[str, bytes] = {}
 
 
@@ -27,7 +26,7 @@ def chord_card(chord: dict, learned: set[str], on_change) -> None:
     with ui.card().classes("w-64 items-center gap-2"):
         with ui.row().classes("w-full items-center justify-between"):
             ui.label(chord["name"]).classes("text-2xl font-bold")
-            ui.badge(chord["difficulty"], color=_DIFFICULTY_COLORS[chord["difficulty"]])
+            tag(chord["difficulty"], chord["difficulty"])
         ui.label(chord["full_name"]).classes("text-sm text-gray-500 -mt-2")
 
         ui.html(render_fretboard(chord))
@@ -51,10 +50,7 @@ def build_library() -> None:
     learned = db.get_learned()
 
     with ui.column().classes("w-full max-w-6xl mx-auto items-center gap-4 p-6"):
-        ui.label("Chord Library").classes("text-3xl font-bold")
-        ui.label("Browse every chord, hear it, and mark the ones you've learned.").classes(
-            "text-gray-500"
-        )
+        page_title("chords", "Chord Library", ("Browse every chord, hear it, and mark the ones you've learned."))
         counter = ui.label().classes("text-sm text-gray-400")
 
         def refresh_counter() -> None:

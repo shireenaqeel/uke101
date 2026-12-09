@@ -66,8 +66,11 @@ def _current_outfit() -> dict:
         return {}
 
 
-def koala_svg(width: int = 180, outfit: dict | None = None) -> str:
-    """The mascot. ``outfit`` maps slot → item id; ``None`` means "what's equipped"."""
+def koala_svg(width: int = 180, outfit: dict | None = None, at: tuple[float, float] | None = None) -> str:
+    """The mascot. ``outfit`` maps slot → item id; ``None`` means "what's equipped".
+
+    ``at=(centre_x, bottom_y)`` places it inside another SVG (e.g. sitting on a branch).
+    """
     from koa.shop import UKE_COLOURS
 
     if outfit is None:
@@ -76,8 +79,12 @@ def koala_svg(width: int = 180, outfit: dict | None = None) -> str:
     hat = _HATS.get(outfit.get("hat"), "")
     glasses = _GLASSES.get(outfit.get("glasses"), "")
     top = -26 if outfit.get("hat") in ("hat_party",) else -6 if hat else 0
+    place = ""
+    if at is not None:
+        height = width * (210 - top) / 220
+        place = f'x="{at[0] - width / 2:.1f}" y="{at[1] - height:.1f}" height="{height:.1f}"'
     return f"""
-<svg xmlns="http://www.w3.org/2000/svg" width="{width}" viewBox="0 {top} 220 {210 - top}"
+<svg xmlns="http://www.w3.org/2000/svg" width="{width}" {place} viewBox="0 {top} 220 {210 - top}"
      role="img" aria-label="Ukoala mascot">
   <!-- ears -->
   <circle cx="60" cy="50" r="30" fill="{_FUR}" stroke="{_FUR_DARK}" stroke-width="2"/>
@@ -115,3 +122,13 @@ def koala_svg(width: int = 180, outfit: dict | None = None) -> str:
   <!-- outfit -->{glasses}{hat}
 </svg>
 """
+
+
+def outfit_layer_svg(outfit: dict) -> str | None:
+    """Just the hat and glasses, in koala coordinates (viewBox 0 -30 220 240), for overlays."""
+    hat = _HATS.get(outfit.get("hat"), "")
+    glasses = _GLASSES.get(outfit.get("glasses"), "")
+    if not hat and not glasses:
+        return None
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -30 220 240" width="220" height="240">'
+            f'{glasses}{hat}</svg>')

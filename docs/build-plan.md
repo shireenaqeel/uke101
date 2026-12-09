@@ -20,7 +20,8 @@ Each phase is a shippable checkpoint. We confirm a phase works before starting t
 | 11 | Journey: 30/45-day lesson plans, song quests, 2D world map | ✅ done |
 | 12 | Smart Journey: personal tempo / learning-curve / memory models, personalised ear model, auto-checked tasks | ✅ done |
 | 13 | Chord Drop: falling-chords game (tap or real-ukulele mic input), Journey boss levels | ✅ done |
-| 14 | Game layer: 🍃 leaves, ★ mastery stars, 📜 daily quests + chest, Koala's Den shop/wardrobe, rank titles, streak freezes | ✅ done |
+| 14 | Game layer: leaves, mastery stars, daily quests + chest, Koala's Den shop/wardrobe, rank titles, streak freezes | ✅ done |
+| 15 | Visual redesign: illustration set replaces emoji, design tokens, illustrated Home/Journey/Den, grouped navigation, toasts | ✅ done |
 
 **MVP = Phases 1–3** (Definition of Done in the project spec, Section 8) — ✅ **complete**. Phases 4–10 make it "the full thing." Phase 11 turns the toolbox into a guided daily course.
 
@@ -48,8 +49,19 @@ Each phase is a shippable checkpoint. We confirm a phase works before starting t
 - **Quests are saved for the day.** They're generated once (seeded by the date) and stored, because finishing the memory-model focus item would otherwise swap it for a new one mid-day. Completion is checked against today's activity (local midnight, converted to the UTC timestamps SQLite stores). XP from quests themselves doesn't count towards the XP quest.
 - **The economy.** 1 🍃 per 5 XP, plus 25 for a level-up, 15 per badge, 5 per star, 10 per quest and 20–40 for the chest. A full day of practice earns about 60–90 🍃, so the catalogue (about 1,800 🍃) lasts a few weeks of a plan. Players who started before leaves existed get a one-time back-payment for their XP.
 - **Streak freezes** are spent only if they cover *every* missed day; otherwise the streak resets and the freezes are kept.
-- **Outfits** are drawn in the mascot SVG, so every koala in the app wears them. The Chord Drop canvas draws the scene and ukulele colour, with the hat as an emoji because the canvas koala is tiny. Dark scenes switch the canvas text colours.
+- **Outfits** are drawn in the mascot SVG, so every koala in the app wears them. The Chord Drop canvas draws the scene and ukulele colour, plus the hat and glasses from the mascot's own artwork (see Phase 15). Dark scenes switch the canvas text colours.
 - Verified in headless Chrome: the quest board, claiming a quest, buying and wearing items, the Stars tab, and Chord Drop in the campfire scene. The header chips update live.
+
+## Phase 15 notes — visual redesign
+
+- **One illustration set.** `pages/art.py` holds every icon as inline SVG on a 48×48 grid, drawn flat and two-tone in a shared palette, so nothing depends on the platform's emoji font. `art.icon(name)` renders one; `WORLD_ART`, `KIND_ART`, `BADGE_ART` and `quest_art` map data to art.
+- **Old saves still work.** Plans and quests saved before the redesign have emoji in their stored text. The UI picks art by id or kind rather than the stored emoji, and `art.plain` strips emoji from stored titles (arrows like ↔ are kept).
+- **Design tokens** (`--ink`, `--slate`, `--euc`, `--honey`, shadows, radius) live in `theme.py`. Shared pieces in `common.py`: `page_title` (illustrated title tile), `squircle`, `tag` (soft pill labels) and the header with Play/Practise menus and live stat pills.
+- **Rewards** use `fx.toast`, a small illustrated toast with a coloured edge, instead of plain notifications. Several rewards queue one after another.
+- **Chord Drop** draws the koala's hat and glasses from `mascot.outfit_layer_svg`, sent to the canvas as an SVG data URL, so the in-game koala matches the Den.
+- **Chord diagrams** sit on a wooden board, and each finger has its own colour (index slate, middle coral, ring honey, pinky eucalyptus) on every diagram.
+- **Responsive.** The Journey uses a grid with the lesson panel pinned beside the map; under 980 px the panel moves above it. Under 760 px the nav becomes one sideways-scrolling row and the Home and Den heroes stack.
+- Checked in headless Chrome at 1300 px and 420 px wide: Home, Journey, Den, Library, Songs, Switching and Chord Drop.
 
 ## Reuse contracts (decided up front to avoid duplication)
 

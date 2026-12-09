@@ -11,7 +11,7 @@ from koa.data.drills import DRILLS, drill_key
 from koa.fretboard import render_fretboard
 from koa.metronome import interval_seconds, switches_per_minute
 from koa.ml.personal import change_item, chord_item, switch_outcome
-from koa.pages.common import clamp_bpm, page_header
+from koa.pages.common import clamp_bpm, page_header, page_title
 
 _CHORD_IDS = [c["id"] for c in CHORDS]
 _metronome_cache: dict[bool, bytes] = {}
@@ -55,11 +55,8 @@ def build_switching(
     click_audio = ui.audio("/audio/metronome").props("preload=auto").classes("hidden")
 
     with ui.column().classes("w-full max-w-4xl mx-auto items-center gap-4 p-6"):
-        ui.label("Chord Switching Trainer").classes("text-3xl font-bold")
-        ui.label(
-            "Pick two chords, then change between them as many times as you can in the time "
-            "limit. Tap Switched (or press Space) after every clean change."
-        ).classes("text-gray-500 text-center max-w-2xl")
+        page_title("switch", "Chord Switching Trainer", ("Pick two chords, then change between them as many times as you can in the time "
+            "limit. Tap Switched (or press Space) after every clean change."))
 
         # --- drill selection -------------------------------------------------
         with ui.card().classes("w-full items-stretch gap-3"):

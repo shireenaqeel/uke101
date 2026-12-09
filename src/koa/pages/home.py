@@ -1,181 +1,312 @@
+"""Home: a living scene with your koala, today's plan, your stats and quests."""
+
+from datetime import datetime
+
 from nicegui import ui
 
 from koa import db, gamification, lessons, quests, stars
 from koa.ml import adaptive
-from koa.pages import fx
-from koa.pages.common import page_header, refresh_hud
+from koa.pages import art, fx
+from koa.pages.common import PAGES, page_header, refresh_hud, squircle
 from koa.pages.mascot import koala_svg
 
-# (title, subtitle, emoji, path, gradient) — muted, cozy beige/blue tones
-_TILES = [
-    ("Journey", "Daily lesson plans", "🗺️", "/journey", "linear-gradient(135deg,#3E5C78,#4E6E8E)"),
-    ("Chord Library", "Learn every chord", "🎸", "/library", "linear-gradient(135deg,#4E6E8E,#6E8CA8)"),
-    ("Coach", "What to practise next", "🧭", "/coach", "linear-gradient(135deg,#6E9488,#8FA68C)"),
-    ("Switching", "Change chords smoothly", "🔀", "/switching", "linear-gradient(135deg,#5E7C9E,#7E8FB0)"),
-    ("Strumming", "Find your rhythm", "🪕", "/strumming", "linear-gradient(135deg,#C79A5B,#D9B36A)"),
-    ("Strum Arcade", "Score, combo, win", "🕹️", "/arcade", "linear-gradient(135deg,#B07C7C,#C89A8C)"),
-    ("Chord Drop", "Catch the falling chords", "🍃", "/drop", "linear-gradient(135deg,#6E9488,#5E7C9E)"),
-    ("Songs", "Play real songs", "🎶", "/songs", "linear-gradient(135deg,#7E9A72,#9AAE84)"),
-    ("Ear Trainer", "The app listens", "👂", "/listen", "linear-gradient(135deg,#7C7EA6,#9490B0)"),
-    ("Compose", "Write your own", "✍️", "/composer", "linear-gradient(135deg,#C08C6A,#D2A57C)"),
-    ("Notation", "Read the dots", "🎼", "/notation", "linear-gradient(135deg,#8E8272,#A2937E)"),
-    ("Dashboard", "Your progress", "🏆", "/dashboard", "linear-gradient(135deg,#C9A349,#D9B36A)"),
-    ("Koala's Den", "Shop, stars, trophies", "🐨", "/den", "linear-gradient(135deg,#8E7CA8,#A893B8)"),
-]
+_HOME_CSS = """
+.koa-hero { position: relative; overflow: hidden; border-radius: 28px; min-height: 300px;
+  box-shadow: var(--shadow-2); }
+.koa-hero-bg { position: absolute; inset: 0; }
+.koa-hero-bg svg { width: 100%; height: 100%; display: block; }
+.koa-koala-sit { animation: koa-sit 3.4s ease-in-out infinite; }
+@keyframes koa-sit { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+.koa-hero-content { position: relative; z-index: 3; padding: 34px 40px; max-width: 560px; }
+.koa-hero-title { font-size: 42px; line-height: 1.05; }
+.koa-cloud { animation: koa-drift 40s linear infinite; }
+@keyframes koa-drift { from { transform: translateX(-140px); } to { transform: translateX(1240px); } }
+.koa-sway { transform-origin: 50% 100%; animation: koa-sway 6s ease-in-out infinite; }
+@keyframes koa-sway { 0%,100% { transform: rotate(-1deg); } 50% { transform: rotate(1.2deg); } }
+.koa-bubble { position: absolute; z-index: 3; right: calc(24% + 30px); top: 34px; background: #fff;
+  border-radius: 18px; padding: 8px 14px; font-weight: 700; font-size: 14px; box-shadow: var(--shadow-1);
+  animation: koa-fade-up .6s ease both .4s; max-width: 220px; }
+.koa-bubble:after { content: ""; position: absolute; right: 22px; bottom: -8px; border: 8px solid transparent;
+  border-top-color: #fff; border-bottom: 0; }
+@media (max-width: 760px) { .koa-bubble { display: none; } .koa-hero-content { padding: 26px 22px 64px; }
+  .koa-hero { min-height: 0; } .koa-hero-title { font-size: 34px; } }
+.koa-ring-num { font-family: 'Fraunces', serif; font-size: 34px; line-height: 1; color: var(--ink); }
+.koa-statbox { border-radius: 16px; background: #FAF6EE; padding: 10px 12px; }
+.koa-quest { padding: 16px !important; }
+.koa-quest-title { font-weight: 800; font-size: 16px; line-height: 1.2; }
+.koa-quest-desc { font-size: 13px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical; overflow: hidden; min-height: 36px; }
+"""
+
+# Sky colours through the day: (top, bottom, sun colour, sun height 0..1)
+_SKIES = {
+    "morning": ("#CFE3EE", "#F6E9CF", "#F4CF7A", .55),
+    "afternoon": ("#BCD7EA", "#F1EAD8", "#F4CF7A", .25),
+    "evening": ("#9FB2D4", "#F4C9A4", "#F2A58C", .62),
+    "night": ("#2E3A5E", "#5D5B86", "#F4F1DE", .2),
+}
 
 
-def _greeting(streak: int) -> str:
+def _part_of_day(hour: int) -> str:
+    if 5 <= hour < 12:
+        return "morning"
+    if 12 <= hour < 17:
+        return "afternoon"
+    if 17 <= hour < 21:
+        return "evening"
+    return "night"
+
+
+def hero_scene(part: str) -> str:
+    """Wide landscape behind the hero: sky, sun, clouds, hills, a gum tree and the koala on its branch."""
+    top, bottom, sun, sun_y = _SKIES[part]
+    night = part == "night"
+    stars_svg = "".join(f'<circle cx="{(i * 137) % 1100}" cy="{(i * 53) % 150 + 10}" r="{1.4 if i % 4 else 2.2}" '
+                        f'fill="#FFFFFF" opacity=".8"/>' for i in range(40)) if night else ""
+    hill_a, hill_b, hill_c = (("#4B5D72", "#3E4E61", "#33414E") if night else ("#A9C7B8", "#8FB3A2", "#6E9488"))
+    clouds = "" if night else (
+        f'<g class="koa-cloud" opacity=".9"><g transform="translate(0 40) scale(1.6)">{art.ICONS["cloud"]}</g></g>'
+        f'<g class="koa-cloud" style="animation-delay:-18s" opacity=".7"><g transform="translate(0 90) scale(1.1)">'
+        f'{art.ICONS["cloud"]}</g></g>')
+    return f"""
+<svg viewBox="0 0 1100 300" preserveAspectRatio="xMidYMax slice" xmlns="http://www.w3.org/2000/svg">
+  <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="{top}"/><stop offset="1" stop-color="{bottom}"/></linearGradient></defs>
+  <rect width="1100" height="300" fill="url(#sky)"/>
+  {stars_svg}
+  <circle cx="760" cy="{40 + sun_y * 140:.0f}" r="{30 if night else 44}" fill="{sun}" opacity=".95"/>
+  <circle cx="760" cy="{40 + sun_y * 140:.0f}" r="{46 if night else 70}" fill="{sun}" opacity=".18"/>
+  {clouds}
+  <path d="M0 215 C160 170 300 190 430 205 C560 220 650 160 800 170 C930 178 1020 200 1100 190 V300 H0Z" fill="{hill_a}"/>
+  <path d="M0 245 C140 220 260 230 380 245 C520 262 640 225 780 232 C900 238 1000 250 1100 242 V300 H0Z" fill="{hill_b}"/>
+  <g class="koa-sway">
+    <path d="M905 300 C902 250 898 200 904 150 C908 120 915 100 920 80" fill="none" stroke="#D9CFC2" stroke-width="22" stroke-linecap="round"/>
+    <path d="M903 196 C870 190 820 192 770 200" fill="none" stroke="#CFC4B5" stroke-width="13" stroke-linecap="round"/>
+    <circle cx="880" cy="78" r="58" fill="{hill_c}"/><circle cx="950" cy="62" r="52" fill="{hill_b}"/>
+    <circle cx="915" cy="30" r="48" fill="{hill_a}"/><circle cx="985" cy="110" r="40" fill="{hill_c}"/>
+    <circle cx="840" cy="120" r="34" fill="{hill_b}"/>
+    <g transform="translate(772 172) scale(.5) rotate(-20 24 24)">{art.ICONS["leaf"]}</g>
+    <g class="koa-koala-sit">{koala_svg(138, at=(838, 204))}</g>
+  </g>
+  <path d="M0 272 C180 258 340 264 520 274 C700 284 880 262 1100 270 V300 H0Z" fill="{hill_c}"/>
+</svg>"""
+
+
+def _greeting(part: str, streak: int) -> tuple[str, str]:
+    hello = {"morning": "Good morning", "afternoon": "Good afternoon", "evening": "Good evening",
+             "night": "Late-night jam"}[part]
     if streak >= 7:
-        return "You're on fire this week 🔥 Welcome back, superstar!"
-    if streak >= 1:
-        return f"Lovely to see you again — {streak} day streak and counting ☕"
-    return "Grab your uke and get cosy — let's play something today ☕"
-
-
-def _tile(title: str, subtitle: str, emoji: str, path: str, gradient: str) -> None:
-    with ui.element("div").classes("koa-tile w-52").style(f"background:{gradient}").on(
-        "click", lambda: ui.navigate.to(path)
-    ):
-        ui.label(emoji).classes("koa-emoji")
-        ui.label(title).classes("text-lg font-bold mt-2")
-        ui.label(subtitle).classes("text-sm opacity-90")
+        line = f"{streak} days in a row. You're on fire!"
+    elif streak >= 1:
+        line = f"{streak}-day streak. Let's keep it going."
+    else:
+        line = "Grab your uke. Five minutes counts."
+    return hello, line
 
 
 def build_home() -> None:
     page_header("/")
+    ui.add_css(_HOME_CSS)
 
     level = gamification.level_info(db.get_total_xp())
     streak = db.get_streak()["current"]
-    snapshot = gamification.build_snapshot()
-    earned = gamification.earned_badge_ids(snapshot)
-    learned = db.get_learned()
+    part = _part_of_day(datetime.now().hour)
 
-    with ui.column().classes("w-full max-w-6xl mx-auto items-center gap-6 p-6"):
-        ui.html(koala_svg(170)).classes("koala-bob")
-        ui.label("Ukoala").classes("koa-brand text-6xl -mt-2")
-        ui.label(_greeting(streak)).classes("text-gray-500 text-lg -mt-1 text-center")
-
-        # HUD -----------------------------------------------------------------
-        with ui.card().classes("w-full max-w-3xl gap-3 p-5"):
-            with ui.row().classes("w-full items-center justify-between flex-wrap gap-3"):
-                with ui.column().classes("gap-0"):
-                    ui.label(f"Level {level['level']}").classes("text-3xl font-bold")
-                    ui.label(f"{level['title']} · {level['total_xp']} XP").classes("text-sm text-gray-500")
-                ui.label(f"🔥 {streak}-day streak").classes("text-xl font-semibold")
-                ui.label(f"🍃 {db.get_leaves()}").classes("text-xl font-semibold")
-                ui.label(f"★ {sum(stars.current_board().values())}").classes("text-xl font-semibold koa-stars")
-                ui.label(f"🏅 {len(earned)}/{len(gamification.BADGES)} badges").classes(
-                    "text-xl font-semibold"
-                )
-            ui.linear_progress(
-                value=level["into_level"] / level["next_level_xp"], show_value=False
-            ).props("rounded size=12px")
-            ui.label(
-                f"{level['into_level']} / {level['next_level_xp']} XP to level {level['level'] + 1}"
-            ).classes("text-xs text-gray-400")
-
-        # Daily quests -------------------------------------------------------
-        quest_board()
-
-        # Today's lesson ------------------------------------------------------
-        _todays_lesson()
-
-        # Jump back in --------------------------------------------------------
-        recs = adaptive.recommend_chords(learned)
-        if recs:
-            top = recs[0]
-            with ui.card().classes("w-full max-w-3xl items-center gap-2 p-4"):
-                ui.label("👉 Suggested next").classes("text-sm text-gray-400")
-                msg = (
-                    f"Learn {top['chord']} — unlocks {top['unlocks']} new song"
-                    + ("s" if top["unlocks"] != 1 else "")
-                    if top["unlocks"] > 0
-                    else f"Learn {top['chord']} next"
-                )
-                ui.label(msg).classes("text-lg font-semibold")
-                with ui.row().classes("gap-2"):
-                    ui.button("Learn it", on_click=lambda: ui.navigate.to("/library")).props(
-                        "color=primary"
-                    )
-                    ui.button("Coach", on_click=lambda: ui.navigate.to("/coach")).props("outline")
-
-        # Mode tiles ----------------------------------------------------------
-        with ui.row().classes("w-full justify-center gap-4 flex-wrap"):
-            for tile in _TILES:
-                _tile(*tile)
+    with ui.column().classes("w-full max-w-6xl mx-auto gap-7 px-6 pt-6 pb-12"):
+        _hero(part, streak)
+        with ui.element("div").classes("w-full grid gap-6").style(
+                "grid-template-columns: repeat(auto-fit, minmax(300px, 1fr))"):
+            with ui.column().classes("gap-6"):
+                _player_card(level, streak)
+                _coach_hint()
+            with ui.column().classes("gap-0").style("grid-column: span 2 / auto; min-width: 0"):
+                quest_board()
+        _modes()
 
 
-def _todays_lesson() -> None:
+# --------------------------------------------------------------------------- #
+# Hero
+# --------------------------------------------------------------------------- #
+def _hero(part: str, streak: int) -> None:
     plan = db.get_active_plan()
-    with ui.card().classes("w-full max-w-3xl gap-2 p-5").style(
-        "border:2px solid rgba(78,110,142,.35)"
-    ):
-        if plan is None:
-            ui.label("🗺️ Start a lesson plan").classes("text-xl font-bold")
-            ui.label(
-                "30-day or 45-day beginner journeys, or learn one song in a set number of days."
-            ).classes("text-gray-500")
-            ui.button("Choose a plan", on_click=lambda: ui.navigate.to("/plans")).props("unelevated")
-            return
-        done = db.get_done_tasks(plan["id"])
-        progress = lessons.plan_progress(plan["days"], done)
-        if progress["finished"]:
-            ui.label(f"🎓 {plan['title']} — complete!").classes("text-xl font-bold")
-            ui.button("Pick a new plan", on_click=lambda: ui.navigate.to("/plans"))
-            return
-        i = progress["current"]
-        day = plan["days"][i]
-        ticked = sum(1 for t in range(len(day["tasks"])) if (i, t) in done)
-        ui.label(f"🎯 Today's quest · Day {i + 1} of {progress['total']}").classes(
-            "text-sm font-bold text-primary uppercase"
-        )
-        ui.label(day["title"]).classes("text-xl font-bold")
-        ui.label(f"{plan['title']} · {ticked}/{len(day['tasks'])} tasks done").classes(
-            "text-sm text-gray-500"
-        )
-        ui.linear_progress(value=progress["fraction"], show_value=False).props(
-            "rounded size=10px color=accent"
-        )
-        ui.button(
-            "Continue ▶" if ticked else "Start today's lesson ▶",
-            on_click=lambda: ui.navigate.to("/journey"),
-        ).props("unelevated size=lg")
+    hello, line = _greeting(part, streak)
+    night = part == "night"
+    ink = "#FFFFFF" if night else "var(--ink)"
+    with ui.element("div").classes("koa-hero w-full koa-fade-up"):
+        ui.html(hero_scene(part), sanitize=False).classes("koa-hero-bg")
+        ui.label(_koala_says(plan, streak)).classes("koa-bubble")
+        with ui.column().classes("koa-hero-content gap-2"):
+            ui.label(hello).classes("koa-eyebrow").style(f"color:{'#F4CF7A' if night else 'var(--slate)'}")
+            ui.label(line).classes("koa-hero-title koa-display").style(f"color:{ink}")
+            _todays_lesson(plan, night)
 
 
+def _koala_says(plan: dict | None, streak: int) -> str:
+    if plan is None:
+        return "Pick a plan and I'll walk you through it!"
+    if streak == 0:
+        return "Fancy a quick song together?"
+    return "I tuned up already. Ready when you are!"
+
+
+def _todays_lesson(plan: dict | None, night: bool) -> None:
+    sub = "color:#E6E9F2" if night else ""
+    if plan is None:
+        ui.label("Follow a 30- or 45-day journey, or learn one song in a set number of days.").classes(
+            "text-gray-500").style(sub)
+        with ui.row().classes("gap-2 mt-2"):
+            ui.button("Choose a plan", on_click=lambda: ui.navigate.to("/plans")).props("unelevated size=lg")
+            ui.button("Quick game", on_click=lambda: ui.navigate.to("/drop")).props("outline size=lg")
+        return
+    done = db.get_done_tasks(plan["id"])
+    progress = lessons.plan_progress(plan["days"], done)
+    if progress["finished"]:
+        ui.label(f"{art.plain(plan['title'])} complete. What a journey!").classes("text-gray-500").style(sub)
+        ui.button("Pick a new plan", on_click=lambda: ui.navigate.to("/plans")).props("unelevated size=lg")
+        return
+    i = progress["current"]
+    day = plan["days"][i]
+    ticked = sum(1 for t in range(len(day["tasks"])) if (i, t) in done)
+    with ui.row().classes("items-center gap-3 mt-1 no-wrap"):
+        squircle("map", 44, 30, "rgba(255,255,255,.75)")
+        with ui.column().classes("gap-0"):
+            ui.label(f"Day {i + 1} of {progress['total']}").classes("koa-eyebrow").style(
+                "color:#F4CF7A" if night else "")
+            ui.label(art.plain(day["title"])).classes("text-lg font-bold").style(
+                "color:#fff" if night else "")
+            ui.label(f"{ticked}/{len(day['tasks'])} tasks done").classes("text-sm text-gray-500").style(sub)
+    with ui.row().classes("gap-2 mt-2"):
+        ui.button("Continue lesson" if ticked else "Start today's lesson", icon="play_arrow",
+                  on_click=lambda: ui.navigate.to("/journey")).props("unelevated size=lg")
+        ui.button("Quick game", on_click=lambda: ui.navigate.to("/drop")).props(
+            "outline size=lg" + (" color=white" if night else ""))
+
+
+# --------------------------------------------------------------------------- #
+# Player card
+# --------------------------------------------------------------------------- #
+def level_ring(level: dict, size: int = 116) -> str:
+    r = 46
+    circ = 2 * 3.14159 * r
+    frac = level["into_level"] / level["next_level_xp"]
+    return (f'<svg viewBox="0 0 110 110" width="{size}" height="{size}" aria-hidden="true">'
+            f'<circle cx="55" cy="55" r="{r}" fill="none" stroke="#EEE6D6" stroke-width="10"/>'
+            f'<circle cx="55" cy="55" r="{r}" fill="none" stroke="url(#ring)" stroke-width="10" stroke-linecap="round" '
+            f'stroke-dasharray="{circ * frac:.1f} {circ:.1f}" transform="rotate(-90 55 55)"/>'
+            f'<defs><linearGradient id="ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8FB0CC"/>'
+            f'<stop offset="1" stop-color="#4E6E8E"/></linearGradient></defs></svg>')
+
+
+def _player_card(level: dict, streak: int) -> None:
+    earned = gamification.earned_badge_ids(gamification.build_snapshot())
+    star_total = sum(stars.current_board().values())
+    with ui.card().classes("w-full gap-4 p-5 koa-fade-up"):
+        with ui.row().classes("items-center gap-4 no-wrap"):
+            with ui.element("div").classes("relative").style("width:116px;height:116px"):
+                ui.html(level_ring(level), sanitize=False)
+                with ui.column().classes("absolute inset-0 items-center justify-center gap-0"):
+                    ui.label("LEVEL").classes("koa-eyebrow").style("font-size:10px")
+                    ui.label(str(level["level"])).classes("koa-ring-num")
+            with ui.column().classes("gap-1"):
+                ui.label(level["title"]).classes("text-xl font-bold")
+                ui.label(f"{level['next_level_xp'] - level['into_level']} XP to level {level['level'] + 1}").classes(
+                    "text-sm text-gray-500")
+                nxt = gamification.next_rank(level["level"])
+                if nxt:
+                    ui.label(f"Next rank: {nxt[1]}").classes("koa-chip")
+        with ui.element("div").classes("grid grid-cols-2 gap-2"):
+            for name, value, caption, link in [
+                ("flame", streak, "day streak", "/den"),
+                ("leaf", db.get_leaves(), "leaves", "/den"),
+                ("star", star_total, f"of {stars.max_stars()} stars", "/den"),
+                ("medal", len(earned), f"of {len(gamification.BADGES)} badges", "/den"),
+            ]:
+                with ui.link(target=link).classes("koa-statbox flex items-center gap-2 no-underline"):
+                    art.icon(name, 34)
+                    with ui.column().classes("gap-0"):
+                        ui.label(str(value)).classes("text-xl font-extrabold leading-none").style("color:var(--ink)")
+                        ui.label(caption).classes("text-xs text-gray-500")
+
+
+def _coach_hint() -> None:
+    recs = adaptive.recommend_chords(db.get_learned())
+    if not recs:
+        return
+    top = recs[0]
+    with ui.card().classes("w-full p-4 gap-1 koa-lift cursor-pointer").on(
+            "click", lambda: ui.navigate.to("/library")):
+        with ui.row().classes("items-center gap-3 no-wrap"):
+            squircle("compass", 48)
+            with ui.column().classes("gap-0"):
+                ui.label("Coach suggests").classes("koa-eyebrow")
+                ui.label(f"Learn {top['chord']}" + (
+                    f": unlocks {top['unlocks']} song{'s' if top['unlocks'] != 1 else ''}"
+                    if top["unlocks"] > 0 else "")).classes("font-bold")
+
+
+# --------------------------------------------------------------------------- #
+# Quests
+# --------------------------------------------------------------------------- #
 @ui.refreshable
 def quest_board() -> None:
-    """📜 Today's three quests with claim buttons, and the daily chest."""
+    """Today's three quests with claim buttons, and the daily chest."""
     status = quests.status()
-    with ui.card().classes("w-full max-w-3xl gap-3 p-5"):
-        with ui.row().classes("w-full items-baseline justify-between"):
-            ui.label("📜 Daily quests").classes("text-xl font-bold")
-            ui.label(f"{status['claimed']}/{len(status['quests'])} claimed · new quests every day").classes(
-                "text-sm text-gray-500")
-        for q in status["quests"]:
-            with ui.card().classes("w-full p-3 gap-1 " + ("quest-done" if q["done"] else "")).props("flat bordered"):
-                with ui.row().classes("w-full items-center no-wrap gap-3"):
-                    ui.label(q["icon"]).classes("text-3xl")
-                    with ui.column().classes("gap-0 grow"):
-                        ui.label(q["title"]).classes("font-semibold text-lg")
-                        ui.label(q["desc"]).classes("text-sm text-gray-500")
-                        if not q["done"] and q["progress"] > 0:
-                            ui.linear_progress(value=q["progress"], show_value=False).props(
-                                "rounded size=6px color=accent").classes("mt-1")
-                            ui.label(q["progress_text"]).classes("text-xs text-gray-400")
-                    if q["claimed"]:
-                        ui.label("✓ Claimed").classes("text-positive font-semibold")
-                    elif q["done"]:
-                        ui.button(f"Claim +{quests.QUEST_LEAVES} 🍃", on_click=lambda i=q["id"]: _claim(i)).props(
-                            "unelevated color=positive")
-                    else:
-                        ui.button("Go ▶", on_click=lambda link=q["link"]: ui.navigate.to(link)).props("outline")
-        if status["chest_ready"]:
-            ui.button("🎁 Open today's chest", on_click=_open_chest).props("unelevated size=lg color=accent").classes(
-                "self-center chest-pop")
-        elif status["chest_opened"]:
-            ui.label("🎁 Chest opened — see you tomorrow for new quests!").classes("self-center text-gray-500")
+    with ui.card().classes("w-full gap-4 p-5 koa-fade-up"):
+        with ui.row().classes("w-full items-center justify-between"):
+            with ui.row().classes("items-center gap-3"):
+                art.icon("scroll", 40)
+                with ui.column().classes("gap-0"):
+                    ui.label("Daily quests").classes("koa-section")
+                    ui.label("New quests every day").classes("text-xs text-gray-500")
+            ui.label(f"{status['claimed']}/{len(status['quests'])} claimed").classes("koa-chip")
+        with ui.element("div").classes("w-full grid gap-3").style(
+                "grid-template-columns: repeat(auto-fit, minmax(170px, 1fr))"):
+            for q in status["quests"]:
+                _quest_card(q)
+        _chest_strip(status)
+
+
+def _quest_card(q: dict) -> None:
+    with ui.card().classes("koa-quest gap-2 koa-lift " + ("quest-done" if q["done"] else "")).props("flat bordered"):
+        with ui.row().classes("w-full items-start justify-between no-wrap"):
+            squircle(art.quest_art(q), 48)
+            if q["claimed"]:
+                art.icon("check", 26)
+        ui.label(art.plain(q["title"])).classes("koa-quest-title")
+        ui.label(q["desc"]).classes("koa-quest-desc")
+        if not q["done"] and q["progress"] > 0:
+            ui.linear_progress(value=q["progress"], show_value=False).props("rounded size=6px color=accent")
+            ui.label(q["progress_text"]).classes("text-xs text-gray-400 -mt-1")
+        if q["claimed"]:
+            ui.label("Claimed").classes("text-sm font-bold").style("color:var(--euc-d)")
+        elif q["done"]:
+            with ui.button(on_click=lambda i=q["id"]: _claim(i)).props("unelevated color=positive").classes("w-full"):
+                with ui.row().classes("items-center gap-1 no-wrap"):
+                    ui.label(f"Claim +{quests.QUEST_LEAVES}")
+                    with ui.element("div").classes("rounded-full bg-white p-0.5 flex"):
+                        art.icon("leaf", 16)
         else:
-            ui.label("Claim all three to open a 🎁 treasure chest.").classes("self-center text-sm text-gray-400")
+            ui.button("Go", icon="arrow_forward", on_click=lambda link=q["link"]: ui.navigate.to(link)).props(
+                "outline").classes("w-full")
+
+
+def _chest_strip(status: dict) -> None:
+    ready, opened = status["chest_ready"], status["chest_opened"]
+    with ui.row().classes("w-full items-center gap-4 no-wrap rounded-2xl px-4 py-3").style(
+            "background:#FAF3E4"):
+        with ui.element("div").classes("chest-wiggle" if ready else ""):
+            art.icon("chest_open" if opened else "chest", 56)
+        with ui.column().classes("gap-0 grow"):
+            if opened:
+                ui.label("Chest opened. See you tomorrow for new quests!").classes("font-bold")
+            elif ready:
+                ui.label("Your treasure chest is ready!").classes("font-bold")
+            else:
+                ui.label("Claim all three to open a treasure chest.").classes("font-bold")
+            ui.label(f"{quests.CHEST_LEAVES[0]}–{quests.CHEST_LEAVES[1]} leaves, sometimes a streak freeze").classes(
+                "text-xs text-gray-500")
+        if ready:
+            ui.button("Open", on_click=_open_chest).props("unelevated color=accent size=lg")
 
 
 def _claim(quest_id: str) -> None:
@@ -189,3 +320,28 @@ def _open_chest() -> None:
     if reward:
         fx.chest_dialog(reward)
     quest_board.refresh()
+
+
+# --------------------------------------------------------------------------- #
+# Modes
+# --------------------------------------------------------------------------- #
+_SECTIONS = [
+    ("Play", ["Journey", "Chord Drop", "Strum Arcade", "Songs"]),
+    ("Practise", ["Chord Library", "Switching", "Strumming", "Ear Trainer", "Notation", "Compose", "Coach"]),
+    ("You", ["Koala's Den", "Progress"]),
+]
+
+
+def _modes() -> None:
+    for title, names in _SECTIONS:
+        ui.label(title).classes("koa-section -mb-3")
+        with ui.element("div").classes("w-full grid gap-4").style(
+                "grid-template-columns: repeat(auto-fill, minmax(230px, 1fr))"):
+            for name in names:
+                path, a, desc = PAGES[name]
+                with ui.card().classes("koa-mode koa-lift gap-3").on("click", lambda p=path: ui.navigate.to(p)):
+                    with ui.row().classes("items-center gap-3 no-wrap"):
+                        squircle(a, 56)
+                        with ui.column().classes("gap-0"):
+                            ui.label(name).classes("text-lg font-extrabold")
+                            ui.label(desc).classes("text-sm text-gray-500")

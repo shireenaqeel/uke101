@@ -111,9 +111,17 @@
     return PALETTE[(i < 0 ? 0 : i) % PALETTE.length];
   }
 
+  let outfitImg = null;
+
   function load(config) {
     stop(true);
     cfg = config;
+    const layer = config.skin && config.skin.layer;
+    outfitImg = null;
+    if (layer && typeof Image !== "undefined") {
+      outfitImg = new Image();
+      outfitImg.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(layer);
+    }
     canvas = document.getElementById(config.canvasId);
     if (!canvas) return;
     const dpr = root.devicePixelRatio || 1;
@@ -594,16 +602,11 @@
       ctx.beginPath(); ctx.ellipse(kx + 20, ky + 28, 12, 9, -0.25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.fillStyle = skin.uke[1]; ctx.fillRect(kx - 14, ky + 30, 26, 4);
     }
-    if (skin.glasses) {
-      ctx.strokeStyle = skin.glasses === "glasses_hearts" ? "#F27B9D" : "#2E2E33";
-      ctx.fillStyle = skin.glasses === "glasses_round" ? "rgba(255,255,255,.25)" : ctx.strokeStyle;
-      ctx.lineWidth = 2;
-      for (const ex of [-9, 9]) { ctx.beginPath(); ctx.arc(kx + ex, ky - 4, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
-    }
-    if (skin.hat) {
-      ctx.font = "26px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(skin.hat, kx, ky - 22);
+    // Hat and glasses come from the mascot's own artwork (koala units: head centre
+    // (110, 88), half-width 60), scaled onto this smaller head.
+    if (outfitImg && outfitImg.complete && outfitImg.naturalWidth) {
+      const s = 26 / 60;
+      ctx.drawImage(outfitImg, kx - 110 * s, ky - (88 + 30) * s, 220 * s, 240 * s);
     }
   }
 
@@ -691,7 +694,7 @@
       ctx.fillStyle = scene().sub;
       ctx.font = "11px Nunito, sans-serif";
       ctx.textAlign = "left";
-      ctx.fillText("🎤 listening", 20, 106);
+      ctx.fillText("listening…", 20, 106);
     }
   }
 
