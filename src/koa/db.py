@@ -143,6 +143,25 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS drop_scores (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                chart_id    TEXT NOT NULL,
+                chart_key   TEXT NOT NULL,
+                mode        TEXT NOT NULL,
+                pattern_id  TEXT NOT NULL,
+                bpm         INTEGER NOT NULL,
+                score       INTEGER NOT NULL,
+                max_combo   INTEGER NOT NULL,
+                hits        INTEGER NOT NULL,
+                notes       INTEGER NOT NULL,
+                changes     INTEGER NOT NULL,
+                changes_hit INTEGER NOT NULL,
+                recorded_at TEXT NOT NULL DEFAULT (datetime('now'))
+            )
+            """
+        )
         # Columns added after the first release; older databases get them here.
         _add_missing_columns(conn, "arcade_scores", {"bpm": "INTEGER", "hits": "INTEGER", "notes": "INTEGER"})
         _add_missing_columns(conn, "switch_scores", {"bpm": "INTEGER"})
@@ -537,3 +556,35 @@ def delete_last_ear_sample(source: str) -> None:
             "(SELECT MAX(id) FROM ear_samples WHERE source = ?)",
             (source,),
         )
+
+
+def record_drop_score(chart_id: str, chart_key: str, mode: str, pattern_id: str, bpm: int,
+                      result: dict) -> None:
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO drop_scores (chart_id, chart_key, mode, pattern_id, bpm, score, max_combo, "
+            "hits, notes, changes, changes_hit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (chart_id, chart_key, mode, pattern_id, int(bpm), result["score"], result["max_combo"],
+             result["hits"], result["notes"], result["changes"], result["changes_hit"]),
+        )
+
+
+def get_drop_best(chart_key: str, mode: str) -> dict | None:
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT score, hits, notes FROM drop_scores WHERE chart_key = ? AND mode = ? "
+            "ORDER BY score DESC LIMIT 1",
+            (chart_key, mode),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def get_drop_sessions() -> list[dict]:
+    """Chord Drop rounds, oldest first (same shape the tempo model uses for arcade rounds)."""
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT chart_id, mode, pattern_id, bpm, hits, notes, recorded_at FROM drop_scores "
+            "WHERE notes > 0 ORDER BY id"
+        ).fetchall()
+        return [dict(row) for row in rows]
+

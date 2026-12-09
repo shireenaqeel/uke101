@@ -11,6 +11,7 @@ _NAV = [
     ("Switching", "/switching"),
     ("Strumming", "/strumming"),
     ("Arcade", "/arcade"),
+    ("Drop", "/drop"),
     ("Songs", "/songs"),
     ("Ear", "/listen"),
     ("Compose", "/composer"),

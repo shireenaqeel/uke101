@@ -170,6 +170,11 @@ def build_song_player(song_id: str, bpm: str | None = None) -> None:
                 ui.button("Export chart", icon="download", on_click=lambda: export_chart()).props(
                     "flat size-sm"
                 )
+                if not song.get("is_user_composed"):
+                    ui.button("Play in Chord Drop", icon="sports_esports",
+                              on_click=lambda: ui.navigate.to(f"/drop?song={song['id']}")).props(
+                        "flat size-sm"
+                    )
 
     # --- behaviour -----------------------------------------------------------
     def set_active(idx: int) -> None:

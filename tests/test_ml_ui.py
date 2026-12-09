@@ -85,3 +85,13 @@ async def test_ear_trainer_shows_calibration(db):
         await user.open("/listen")
         await user.should_see("Teach Ukoala your ukulele")
         await user.should_see("Start calibration")
+
+
+@pytest.mark.anyio
+async def test_chord_drop_page_renders_with_song_from_link(db):
+    async with user_simulation(main_file=MAIN) as user:
+        await user.open("/drop?song=riptide&difficulty=easy&bpm=72")
+        await user.should_see("Chord Drop")
+        await user.should_see("No score on this chart yet")
+        await user.open("/song/riptide")
+        await user.should_see("Play in Chord Drop")

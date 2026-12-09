@@ -18,7 +18,7 @@ MAX_COURSE_DAYS = 60
 MAX_SONG_DAYS = 30
 
 _CHORD_ORDER = {c["id"]: i for i, c in enumerate(CHORDS)}
-_PRACTICE_KINDS = ("switch", "strum", "arcade", "song")
+_PRACTICE_KINDS = ("switch", "strum", "arcade", "song", "drop")
 
 
 # --------------------------------------------------------------------------- #
@@ -185,7 +185,8 @@ def build_song_plan(song: dict, total_days: int, learned=()) -> list[dict]:
         "tip": "Play it three times start to finish. Don't stop for mistakes — that's "
                "the difference between practising and performing.",
         "world": 0,
-        "tasks": [cur.tune(), cur.review(chords), cur.song(song["id"], target, times=3)],
+        "tasks": [cur.tune(), cur.review(chords), cur.drop(song["id"], target, 80, "hard"),
+                  cur.song(song["id"], target, times=3)],
     }
     if total_days == 1:
         tasks = [cur.tune()] + [t for unit in units for t in unit]

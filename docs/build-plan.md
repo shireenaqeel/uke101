@@ -19,6 +19,7 @@ Each phase is a shippable checkpoint. We confirm a phase works before starting t
 | 10 | Mic-Based Chord Recognition (ML, audio pipeline) | ✅ done |
 | 11 | Journey: 30/45-day lesson plans, song quests, 2D world map | ✅ done |
 | 12 | Smart Journey: personal tempo / learning-curve / memory models, personalised ear model, auto-checked tasks | ✅ done |
+| 13 | Chord Drop: falling-chords game (tap or real-ukulele mic input), Journey boss levels | ✅ done |
 
 **MVP = Phases 1–3** (Definition of Done in the project spec, Section 8) — ✅ **complete**. Phases 4–10 make it "the full thing." Phase 11 turns the toolbox into a guided daily course.
 
@@ -29,6 +30,15 @@ Each phase is a shippable checkpoint. We confirm a phase works before starting t
 - Song quests are generated per song: missing chords (easiest first, each paired with a chord you know), the song's own chord changes, its strum, then play-alongs from ~60% tempo up to full speed on the final day. Short quests pack several prep blocks into one day.
 - A plan's generated days are stored with it as JSON, so editing the curriculum never shifts lessons under someone mid-plan.
 - Days unlock in order (like a game map). A cleared day is sealed, so XP for it is awarded exactly once.
+
+## Phase 13 notes — Chord Drop
+
+- The game runs in the browser (`src/koa/static/chord_drop.js`, plain canvas, no build step) because a falling-notes game needs frame-accurate timing that a server round-trip can't give. Only tap times go back to the server, and `drop.score_run` replays them through the existing `ArcadeEngine`, so scores come from tested Python, not browser code.
+- Misses are resolved in time order during the replay (a skipped note breaks the combo). An earlier version resolved them only at the end, and a browser test caught the mismatch with the on-screen score.
+- Mic mode detects strums with an attack detector: a ~6 ms block louder than 1.4× the previous ~30 ms. It was tuned on synthetic strums with added noise and found 45–48 of 48 strums with at most one false trigger, except when playing very quietly in a noisy room. Down vs up can't be told apart by ear, so mic mode ignores lanes and doesn't penalise stray sounds.
+- After each chord change, ~0.8 s of audio is sent to the server and classified by the personalised recogniser, giving a ✓/✗ per chord.
+- Calibration takes the median timing error over 8 clicks and stores it per input mode in the browser.
+- Verified end to end in headless Chrome: a scripted tap round, and a mic round fed a synthetic strum recording through Chrome's fake microphone (48/48 strums, 8/8 chords). Not yet tried with a real ukulele and microphone.
 
 ## Reuse contracts (decided up front to avoid duplication)
 

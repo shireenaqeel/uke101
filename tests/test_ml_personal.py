@@ -68,6 +68,21 @@ def test_auto_ticks_require_the_target():
     assert personal.auto_ticks(tasks, switches, arcade, since="2026-12-07 00:00:00") == []
 
 
+def test_drop_rounds_feed_the_tempo_model_and_tick_boss_tasks():
+    drops = [{"chart_id": "song:riptide", "mode": "tap", "pattern_id": "island", "bpm": b,
+              "hits": h, "notes": 72, "recorded_at": "2026-12-08 10:00:00"}
+             for b, h in [(70, 30), (80, 25), (60, 40)]]
+    models = personal.build_models([], [], [], drops)
+    assert models["tempo"]["island"]["n_sessions"] == 3
+    task = personal.personalize_task(cur.drop("riptide", 90, 75), models)
+    assert task["bpm"] < 90 and "/drop?song=riptide" in task["link"] and "tuned" in task
+
+    boss = [cur.tune(), cur.drop("riptide", 70, 75)]
+    good = dict(drops[0], bpm=70, hits=60)
+    assert personal.auto_ticks(boss, [], [], "2026-12-08 00:00:00", drop_sessions=[good]) == [1]
+    assert personal.auto_ticks(boss, [], [], "2026-12-08 00:00:00", drop_sessions=drops) == []
+
+
 def test_coach_pick_targets_the_most_faded_item():
     events = [
         {"item": "chord:C", "outcome": 1.0, "created_at": "2026-12-01 10:00:00"},

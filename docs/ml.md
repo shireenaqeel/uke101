@@ -7,7 +7,7 @@ scikit-learn for the chord classifier) under `src/koa/ml/`.
 
 | Model | File | Learns from | Used for |
 |---|---|---|---|
-| Tempo / accuracy model | `ml/tempo.py` | Strum Arcade rounds (tempo, hits, notes) | Choosing lesson tempos |
+| Tempo / accuracy model | `ml/tempo.py` | Strum Arcade and Chord Drop rounds (tempo, hits, notes) | Choosing lesson tempos, Chord Drop "sweet-spot" tempo |
 | Switch learning curve | `ml/learning_curve.py` | Switching drill sessions | Personal switch targets, progress forecasts |
 | Memory model (HLR) | `ml/memory.py` | Practice event log | Coach's pick review, memory strength |
 | Chord recogniser | `ml/recognition.py` | Synthetic chords + the learner's calibration takes | Ear Trainer, mic-checked Journey tasks |
@@ -57,7 +57,9 @@ after `t` days is `2^(−t/h)`.
   scores, and without these changes a perfect score after one day implies an
   infinite half-life and swamps the fit.
 - **Event outcomes:**
-  - Arcade: accuracy.
+  - Arcade and Chord Drop: accuracy for the strum pattern.
+  - Chord Drop in 🎤 mode: for each chord change, whether its first strum landed on
+    time; for each chord, whether the recogniser heard it right.
   - Switching: score relative to the learner's own predicted score, so a
     normal beginner session counts as good.
   - Ear checks: right or wrong.

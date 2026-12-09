@@ -1,9 +1,12 @@
-from nicegui import ui
+from pathlib import Path
+
+from nicegui import app, ui
 
 from koa import db
 from koa.pages.arcade import build_arcade
 from koa.pages.coach import build_coach
 from koa.pages.composer import build_composer
+from koa.pages.drop import build_drop
 from koa.pages.dashboard import build_dashboard
 from koa.pages.home import build_home
 from koa.pages.journey import build_journey, build_plans
@@ -13,6 +16,9 @@ from koa.pages.notation import build_notation_home, build_notation_practice
 from koa.pages.songs import build_song_list, build_song_player
 from koa.pages.strumming import build_strumming
 from koa.pages.switching import build_switching
+
+app.add_static_files("/static", Path(__file__).resolve().parent / "static")
+
 
 
 @ui.page("/")
@@ -55,6 +61,17 @@ def strumming(pattern: str | None = None, chord: str | None = None, bpm: str | N
 @ui.page("/arcade")
 def arcade(pattern: str | None = None, bpm: str | None = None) -> None:
     build_arcade(pattern, bpm)
+
+
+@ui.page("/drop")
+def chord_drop(
+    song: str | None = None,
+    loop: str | None = None,
+    difficulty: str | None = None,
+    bpm: str | None = None,
+    mode: str | None = None,
+) -> None:
+    build_drop(song, loop, difficulty, bpm, mode)
 
 
 @ui.page("/songs")

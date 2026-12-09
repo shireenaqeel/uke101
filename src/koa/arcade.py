@@ -36,8 +36,11 @@ def note_times(pattern: dict, bpm: float, loops: int) -> list[float]:
 
 
 class ArcadeEngine:
-    def __init__(self, times: list[float]):
-        self.notes = [{"time": t, "hit": False} for t in times]
+    def __init__(self, times: list[float], lanes: list[str] | None = None):
+        """``lanes`` optionally tags each note (e.g. "D"/"U") for lane-specific taps."""
+        lanes = lanes or [None] * len(times)
+        self.notes = [{"time": t, "lane": lane, "hit": False, "grade": None}
+                      for t, lane in zip(times, lanes)]
         self.score = 0
         self.combo = 0
         self.max_combo = 0
@@ -57,25 +60,30 @@ class ArcadeEngine:
             self.score += POINTS[grade] * multiplier
         self.counts[grade] += 1
 
-    def tap(self, now: float) -> str:
+    def tap(self, now: float, lane: str | None = None, ignore_strays: bool = False) -> str:
         """Register a player tap at game time ``now`` and return its grade.
 
-        Matches the nearest not-yet-resolved note within the good window; a tap
-        with no note nearby is a stray and breaks the combo.
+        Matches the nearest not-yet-resolved note within the good window (in
+        ``lane``, if given); a tap with no note nearby is a stray and breaks the
+        combo. With ``ignore_strays`` (microphone input, where a ringing string
+        or room noise can trigger), a stray is reported but not penalised.
         """
         best = None
         best_err = None
         for note in self.notes:
-            if note["hit"]:
+            if note["hit"] or (lane is not None and note["lane"] not in (None, lane)):
                 continue
             err = now - note["time"]
             if abs(err) <= GOOD_WINDOW and (best_err is None or abs(err) < abs(best_err)):
                 best, best_err = note, err
         if best is None:
+            if ignore_strays:
+                return "stray"
             self._register("miss")
             return "miss"
         best["hit"] = True
         grade = judge(best_err)
+        best["grade"] = grade
         self._register(grade)
         return grade
 
@@ -85,6 +93,7 @@ class ArcadeEngine:
         for note in self.notes:
             if not note["hit"] and now - note["time"] > GOOD_WINDOW:
                 note["hit"] = True
+                note["grade"] = "miss"
                 self._register("miss")
                 missed += 1
         return missed

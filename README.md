@@ -18,10 +18,12 @@ src/koa/
   app.py        # NiceGUI app entry + page routing
   lessons.py    # lesson-plan builder (30/45-day courses, song quests) + plan progress
   data/         # content layer: chords, strumming patterns, songs, curriculum (data, not UI)
+  drop.py       # Chord Drop charts + server-side scoring
+  static/       # chord_drop.js — the canvas game (runs in the browser)
   audio/        # pluck/metronome synthesis
   ml/           # personal models (tempo, learning curve, memory/HLR, chord recogniser) + glue
 run.py          # launcher
-tests/          # pytest suite
+tests/          # pytest suite (tests/js: Node tests for the game's browser helpers)
 docs/           # design notes and the build plan
 ```
 
@@ -64,6 +66,7 @@ pytest
 - **Chord Library** — 12 chords rendered from data as fretboard diagrams (`render_fretboard`), each playable via server-synthesized audio (`koa.audio.synth`) and markable as "learned", persisted to SQLite across reloads.
 - **Chord Switching Trainer** — metronome (adjustable tempo + click), timed switch test over preset beginner pairs / 3- and 4-chord loops (or any custom pair), counts clean switches via tap or spacebar, and tracks the best switch count per drill across sessions.
 - **Strumming Pattern Trainer** — six named patterns shown as a down/up/rest beat grid, play-along at adjustable tempo with the current beat highlighted and the chosen chord strummed on each stroke.
+- **Chord Drop** — a falling-chords rhythm game. Eucalyptus leaves (one per strum) fall down a down-strum lane and an up-strum lane onto the koala's branch, over coloured bands showing which chord to hold. NOW/NEXT chord diagrams count down the beats to each change. Play any song (easy/normal/hard) or chord loop. **Tap mode** uses keys or touch. **🎤 mode** listens to your real ukulele: it detects each strum's timing and checks each chord with your personalised recogniser. A **Demo** plays the round so you can hear it first, and **Calibrate timing** corrects for keyboard or mic delay. The browser only reports tap times; the server re-scores them with the same engine as the Strum Arcade. Rounds feed the tempo and memory models, and each Journey world ends with a Chord Drop boss level that ticks itself off when you hit the target.
 - **Strum Arcade** — a scored rhythm game over any pattern: tap in time with each stroke (Space or button), judged Perfect/Good/Miss with a combo multiplier and per-pattern high scores.
 - **Song Mode** — play a real song end to end: lyrics and chord changes scroll in time with the tempo, the current line is highlighted, and the current chord's diagram shows on the side. Ships public-domain songs with full lyrics plus copyrighted starters as chord-chart-only (progression + link out, no verbatim lyrics). Completed songs are tracked.
 - **Song Composer** — build a chord progression (add/reorder/remove), add optional lyrics in a ChordPro-style format (`[C]Twinkle [F]little`), preview it, and save. Composed songs are stored and play back in the same Song Mode player as curated ones, listed as "My songs", and can be deleted or exported as a text chord chart.
@@ -73,4 +76,4 @@ pytest
 - **Coach (adaptive)** — a rule-based recommender (`koa.ml.adaptive`) over your progress: the next chord that unlocks the most songs, your weakest switch drills (deep-linked into the trainer), songs you can play now, and songs one chord away.
 - **Ear Trainer (mic ML)** — play a chord on a real ukulele and the app listens: the browser records a short clip, the server extracts a 12-bin chroma feature (pure numpy FFT), and a classifier trained on synthetic chroma from the app's own synth predicts the chord and compares it to your target. Uses scikit-learn when available, with a numpy nearest-centroid fallback.
 
-**All 12 phases complete.** 159 tests passing (including simulated-user checks of the Journey and its ML features). Full plan and status in [`docs/build-plan.md`](docs/build-plan.md).
+**All 13 phases complete.** 184 tests passing (including simulated-user checks of the Journey and its ML features, and the Chord Drop browser helpers via Node). Full plan and status in [`docs/build-plan.md`](docs/build-plan.md).

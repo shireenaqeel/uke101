@@ -21,6 +21,7 @@ XP = {
     "lesson_task": 5,
     "lesson_day": 40,
     "plan_finished": 200,
+    "drop_game": 25,
 }
 
 
@@ -116,6 +117,11 @@ BADGES = [
      "desc": "Practice 3 days in a row", "predicate": lambda s: s["streak"] >= 3},
     {"id": "week_warrior", "name": "Week Warrior", "icon": "🏆",
      "desc": "Practice 7 days in a row", "predicate": lambda s: s["streak"] >= 7},
+    {"id": "leaf_catcher", "name": "Leaf Catcher", "icon": "🍃",
+     "desc": "90%+ on a song in Chord Drop", "predicate": lambda s: s.get("drop_best", 0) >= 0.9},
+    {"id": "real_strummer", "name": "Real Strummer", "icon": "🎤",
+     "desc": "80%+ in Chord Drop playing your real ukulele",
+     "predicate": lambda s: s.get("drop_mic_best", 0) >= 0.8},
     {"id": "first_lesson", "name": "Day One", "icon": "🗺️",
      "desc": "Finish your first lesson-plan day", "predicate": lambda s: s.get("plan_days", 0) >= 1},
     {"id": "journey_week", "name": "Trailblazer", "icon": "🥾",
@@ -136,6 +142,16 @@ def build_snapshot() -> dict:
         "notation": max(db.get_notation_progress().values(), default=0),
         "streak": db.get_streak()["current"],
         **_plan_stats(),
+        **_drop_stats(),
+    }
+
+
+def _drop_stats() -> dict:
+    songs = [s for s in db.get_drop_sessions() if s["chart_id"].startswith("song:")]
+    acc = [(s["hits"] / s["notes"], s["mode"]) for s in songs]
+    return {
+        "drop_best": max((a for a, _ in acc), default=0),
+        "drop_mic_best": max((a for a, m in acc if m == "mic"), default=0),
     }
 
 

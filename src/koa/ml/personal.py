@@ -46,12 +46,16 @@ def pattern_item(pattern_id: str) -> str:
 # --------------------------------------------------------------------------- #
 # Fitting
 # --------------------------------------------------------------------------- #
-def build_models(switch_sessions: list[dict], arcade_sessions: list[dict], events: list[dict]) -> dict:
+def build_models(switch_sessions: list[dict], arcade_sessions: list[dict], events: list[dict],
+                 drop_sessions: list[dict] = ()) -> dict:
+    """Fit all personal models. Chord Drop rounds count as timing evidence for
+    the pattern they were strummed in, alongside Strum Arcade rounds."""
     by_drill: dict[str, list[dict]] = {}
     for s in switch_sessions:
         by_drill.setdefault(s["drill_key"], []).append(s)
     by_pattern: dict[str, list[dict]] = {}
-    for s in arcade_sessions:
+    timing = sorted(list(arcade_sessions) + list(drop_sessions), key=lambda s: s["recorded_at"])
+    for s in timing:
         by_pattern.setdefault(s["pattern_id"], []).append(s)
     return {
         "tempo": tempo.fit_pooled(by_pattern),
@@ -64,7 +68,8 @@ def build_models(switch_sessions: list[dict], arcade_sessions: list[dict], event
 def load_models() -> dict:
     from koa import db
 
-    return build_models(db.get_switch_sessions(), db.get_arcade_sessions(), db.get_events())
+    return build_models(db.get_switch_sessions(), db.get_arcade_sessions(), db.get_events(),
+                        db.get_drop_sessions())
 
 
 def tempo_model_for(models: dict, pattern_id: str) -> dict | None:
@@ -108,6 +113,22 @@ def personalize_task(task: dict, models: dict) -> dict:
         t["tuned"] = (f"Goal set from your learning curve on this change: about "
                       f"{rate:.0f}/min predicted for your next session, plus a small stretch.")
         return t
+    if kind == "drop" and "pattern" in task:
+        model = tempo_model_for(models, task["pattern"])
+        if model is None:
+            return task
+        bpm = _clamp(tempo.recommend_bpm(model, task.get("accuracy", 75) / 100, 40, 160),
+                     task["bpm"], 40, 160)
+        if bpm == task["bpm"]:
+            return task
+        t = dict(task)
+        t["bpm"] = bpm
+        t["label"] = t["label"].replace(f"at {task['bpm']} BPM", f"at {bpm} BPM")
+        t["link"] = cur.drop(task["song"], bpm, task.get("accuracy", 75), task["difficulty"])["link"]
+        t["tuned"] = (f"Tempo set by your accuracy model: about "
+                      f"{tempo.predict_accuracy(model, bpm):.0%} predicted at {bpm} BPM "
+                      f"(plan said {task['bpm']}).")
+        return t
     if kind in ("arcade", "strum") and "pattern" in task:
         model = tempo_model_for(models, task["pattern"])
         if model is None:
@@ -142,8 +163,8 @@ def personalize_day(day: dict, models: dict) -> dict:
 # Auto-ticking from measured results
 # --------------------------------------------------------------------------- #
 def auto_ticks(tasks: list[dict], switch_sessions: list[dict], arcade_sessions: list[dict],
-               since: str) -> list[int]:
-    """Indices of switch/arcade tasks already achieved in a trainer after ``since``."""
+               since: str, drop_sessions: list[dict] = ()) -> list[int]:
+    """Indices of switch/arcade/Chord Drop tasks already achieved after ``since``."""
     hits = []
     for i, task in enumerate(tasks):
         if task["kind"] == "switch" and "chords" in task:
@@ -159,6 +180,13 @@ def auto_ticks(tasks: list[dict], switch_sessions: list[dict], arcade_sessions: 
                 if (s["pattern_id"] == task["pattern"] and s["recorded_at"] >= since
                         and s["bpm"] >= task["bpm"] - 3
                         and s["hits"] / s["notes"] >= task.get("accuracy", 80) / 100):
+                    hits.append(i)
+                    break
+        elif task["kind"] == "drop" and "chart" in task:
+            for s in drop_sessions:
+                if (s["chart_id"] == task["chart"] and s["recorded_at"] >= since
+                        and s["bpm"] >= task["bpm"] - 3
+                        and s["hits"] / s["notes"] >= task.get("accuracy", 75) / 100):
                     hits.append(i)
                     break
     return hits

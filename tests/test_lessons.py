@@ -27,6 +27,9 @@ def _check_link(link: str) -> None:
         assert q["pattern"] in PATTERNS_BY_ID and q["chord"] in CHORDS_BY_ID, link
     if url.path == "/arcade":
         assert q["pattern"] in PATTERNS_BY_ID, link
+    if url.path == "/drop":
+        assert q["song"] in SONGS_BY_ID and q["difficulty"] in ("easy", "normal", "hard"), link
+        assert 40 <= int(q["bpm"]) <= 160, link
     if url.path.startswith("/song/"):
         assert url.path.removeprefix("/song/") in SONGS_BY_ID, link
         assert 50 <= int(q["bpm"]) <= 160, link
@@ -73,8 +76,8 @@ def test_songs_are_only_assigned_once_their_chords_are_learned():
         for task in lesson["tasks"]:
             if task["kind"] == "learn":
                 learned.add(task["chord"])
-            elif task["kind"] == "song":
-                song_id = urlparse(task["link"]).path.removeprefix("/song/")
+            elif task["kind"] in ("song", "drop"):
+                song_id = task["song"]
                 missing = set(SONGS_BY_ID[song_id]["chords_used"]) - learned
                 assert not missing, (lesson["title"], missing)
 

@@ -28,7 +28,7 @@ BANNER_HEIGHT = 96
 AMPLITUDE = 118
 _KIND_ICON = {
     "setup": "🎚️", "learn": "🎸", "review": "🔁", "switch": "🔀", "strum": "🪕",
-    "arcade": "🕹️", "song": "🎶", "ear": "👂", "notation": "🎼", "compose": "✍️",
+    "arcade": "🕹️", "drop": "🍃", "song": "🎶", "ear": "👂", "notation": "🎼", "compose": "✍️",
 }
 
 _CSS = """
@@ -429,7 +429,7 @@ def _sync_auto_ticks(plan: dict, models: dict) -> None:
     day = personal.personalize_day(plan["days"][current], models)
     achieved = personal.auto_ticks(
         day["tasks"], db.get_switch_sessions(), db.get_arcade_sessions(),
-        since=_day_started_at(plan, current),
+        since=_day_started_at(plan, current), drop_sessions=db.get_drop_sessions(),
     )
     fresh = [i for i in achieved if (current, i) not in done]
     for i in fresh:

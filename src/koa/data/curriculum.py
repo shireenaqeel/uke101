@@ -133,6 +133,24 @@ def song(song_id: str, bpm: int, times: int = 2) -> dict:
     }
 
 
+def drop(song_id: str, bpm: int, accuracy: int = 75, difficulty: str = "normal") -> dict:
+    s = SONGS_BY_ID[song_id]
+    return {
+        "kind": "drop",
+        "song": song_id,
+        "chart": f"song:{song_id}",
+        "pattern": s.get("strumming_pattern_id") or "basic_down",
+        "difficulty": difficulty,
+        "bpm": bpm,
+        "accuracy": accuracy,
+        "label": f"Chord Drop: {s['title']} at {bpm} BPM",
+        "detail": f"Boss level! Catch the falling leaves — aim for {accuracy}%+. Try "
+                  "🎤 mode to play it on your real ukulele.",
+        "minutes": 5,
+        "link": _url("/drop", song=song_id, bpm=bpm, difficulty=difficulty),
+    }
+
+
 def ear() -> dict:
     return {
         "kind": "ear",
@@ -224,7 +242,7 @@ LESSONS = [
     _lesson(0, "Your first song 🎉",
             "Slow and steady wins. If a change is late, keep strumming and catch the next one.",
             [tune(), review(["C", "F", "G7"]), song("twinkle", 65),
-             arcade("down_up", 60)]),
+             drop("twinkle", 60, 70, "easy")]),
 
     # --- World 1: Eucalyptus Forest — rhythm ----------------------------------
     _lesson(1, "The island strum",
@@ -252,7 +270,7 @@ LESSONS = [
     _lesson(1, "Forest boss: I'm Yours groove",
             "Island strum + four chords = the classic ukulele sound.",
             [tune(), loop(["C", "Am", "F", "G"], 14, 60), song("im_yours", 60),
-             arcade("island", 70, accuracy=75)]),
+             drop("im_yours", 60, 75)]),
 
     # --- World 2: Rolling Hills — more chords ---------------------------------
     _lesson(2, "Sevenths: A7 and C7",
@@ -281,7 +299,7 @@ LESSONS = [
     _lesson(2, "Hills boss: Let It Be",
             "Ballad tempo leaves room for clean changes — let each chord ring.",
             [tune(), review(["C", "G", "Am", "F"]), song("let_it_be", 72, times=3),
-             arcade("folk", 70, accuracy=75)]),
+             drop("let_it_be", 65, 75)]),
 
     # --- World 3: Starlight Stage — real songs --------------------------------
     _lesson(3, "Perfect",
@@ -315,5 +333,5 @@ LESSONS = [
             "Play three songs back to back without stopping. Mistakes are part of a "
             "live show — keep going!",
             [tune(), song("im_yours", 76), song("riptide", 90), song("let_it_be", 72),
-             arcade("island", 90, accuracy=80)]),
+             drop("riptide", 90, 80, "hard")]),
 ]
