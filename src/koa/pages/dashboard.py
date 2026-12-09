@@ -7,6 +7,7 @@ from koa.data.notation import NOTATION_DRILLS, NOTATION_TRACKS
 from koa.data.patterns import PATTERNS_BY_ID, STRUMMING_PATTERNS
 from koa.data.songs import SONGS, SONGS_BY_ID
 from koa.pages import art
+from koa.pages.backup import backup_card
 from koa.pages.common import page_header, page_title, tag
 
 
@@ -148,3 +149,6 @@ def build_dashboard() -> None:
             with ui.row().classes("gap-2 flex-wrap"):
                 for pattern in STRUMMING_PATTERNS:
                     tag(pattern["name"], "chord")
+
+        # --- backup & restore ------------------------------------------------
+        backup_card()

@@ -62,6 +62,7 @@ Each phase is a shippable checkpoint. We confirm a phase works before starting t
 - **Chord diagrams** sit on a wooden board, and each finger has its own colour (index slate, middle coral, ring honey, pinky eucalyptus) on every diagram.
 - **Responsive.** The Journey uses a grid with the lesson panel pinned beside the map; under 980 px the panel moves above it. Under 760 px the nav becomes one sideways-scrolling row and the Home and Den heroes stack.
 - Checked in headless Chrome at 1300 px and 420 px wide: Home, Journey, Den, Library, Songs, Switching and Chord Drop.
+- **Backup and restore** (Progress page, `pages/backup.py`, `db.export_backup` / `inspect_backup` / `restore_backup`). A backup is the whole SQLite database (SQLite's online backup API, serialised), stamped with when it was made. Restore checks the file header, runs `PRAGMA integrity_check` and requires the core tables before touching anything. It copies the live database to a safety file, writes the backup over the live database, runs `init_db` so older backups gain newer tables, then retrains the ear model from the restored recordings. Verified in headless Chrome: download, wipe, restore through the file picker, and rejection of a non-backup file.
 
 ## Reuse contracts (decided up front to avoid duplication)
 

@@ -699,3 +699,127 @@ def get_xp_events_since(since_utc: str) -> list[dict]:
         rows = conn.execute("SELECT source, amount, created_at FROM xp_events WHERE created_at >= ?",
                             (since_utc,)).fetchall()
         return [dict(row) for row in rows]
+
+
+# --- backup & restore ---------------------------------------------------------
+# A backup is a copy of the whole SQLite file, so it carries every table:
+# chords, scores, plans, XP, leaves, outfits, quests and ear recordings.
+
+BACKUP_EXT = ".ukoala"
+_SQLITE_MAGIC = b"SQLite format 3\x00"
+_REQUIRED_TABLES = {"learned_chords", "xp_events"}
+_KEEP_SAFETY_COPIES = 3
+
+
+class BackupError(ValueError):
+    """The uploaded file isn't a usable Ukoala backup."""
+
+
+def _summary(conn: sqlite3.Connection) -> dict:
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+
+    def scalar(sql: str, table: str) -> int:
+        return (conn.execute(sql).fetchone()[0] or 0) if table in tables else 0
+
+    made_at = None
+    if "game_state" in tables:
+        row = conn.execute("SELECT value FROM game_state WHERE key = 'backup_made_at'").fetchone()
+        made_at = json.loads(row[0]) if row else None
+    return {
+        "xp": scalar("SELECT SUM(amount) FROM xp_events", "xp_events"),
+        "leaves": scalar("SELECT SUM(amount) FROM leaf_events", "leaf_events"),
+        "chords": scalar("SELECT COUNT(*) FROM learned_chords", "learned_chords"),
+        "songs": scalar("SELECT COUNT(*) FROM songs_completed", "songs_completed"),
+        "plans": scalar("SELECT COUNT(*) FROM plans", "plans"),
+        "sessions": scalar("SELECT COUNT(*) FROM practice_events", "practice_events"),
+        "made_at": made_at,
+    }
+
+
+def progress_summary() -> dict:
+    """Headline numbers for the live progress (same shape as a backup's summary)."""
+    conn = _connect()
+    try:
+        return _summary(conn)
+    finally:
+        conn.close()
+
+
+def export_backup(made_at: str) -> bytes:
+    """Return the whole progress database as bytes, stamped with when it was made."""
+    live = _connect()
+    mem = sqlite3.connect(":memory:")
+    try:
+        live.backup(mem)
+        mem.execute("INSERT OR REPLACE INTO game_state (key, value) VALUES ('backup_made_at', ?)",
+                    (json.dumps(made_at),))
+        mem.commit()
+        return mem.serialize()
+    finally:
+        mem.close()
+        live.close()
+
+
+def _open_backup(data: bytes) -> sqlite3.Connection:
+    if not data.startswith(_SQLITE_MAGIC):
+        raise BackupError("That file isn't a Ukoala backup.")
+    mem = sqlite3.connect(":memory:")
+    try:
+        mem.deserialize(data)
+        if mem.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            raise BackupError("That backup file is damaged.")
+        tables = {r[0] for r in mem.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    except sqlite3.DatabaseError as exc:
+        mem.close()
+        raise BackupError("That backup file is damaged.") from exc
+    except BackupError:
+        mem.close()
+        raise
+    if not _REQUIRED_TABLES <= tables:
+        mem.close()
+        raise BackupError("That file isn't a Ukoala backup.")
+    return mem
+
+
+def inspect_backup(data: bytes) -> dict:
+    """Check a backup and return its summary, without touching the live progress."""
+    mem = _open_backup(data)
+    try:
+        return _summary(mem)
+    finally:
+        mem.close()
+
+
+def _prune_safety_copies(live_path: Path) -> None:
+    copies = sorted(live_path.parent.glob(live_path.name + ".before-restore-*"))
+    for old in copies[:-_KEEP_SAFETY_COPIES]:
+        old.unlink(missing_ok=True)
+
+
+def restore_backup(data: bytes, stamp: str) -> Path:
+    """Replace the live progress with a backup.
+
+    The current progress is copied to ``<db>.before-restore-<stamp>`` first (the
+    newest three are kept), so a wrong restore can be undone. Returns that path.
+    """
+    mem = _open_backup(data)
+    live_path = db_path()
+    safety = live_path.with_name(f"{live_path.name}.before-restore-{stamp}")
+    try:
+        live = _connect()
+        try:
+            dest = sqlite3.connect(safety)
+            try:
+                live.backup(dest)
+            finally:
+                dest.close()
+            mem.backup(live)
+        finally:
+            live.close()
+    finally:
+        mem.close()
+    init_db()  # an older backup may predate newer tables or columns
+    with _connect() as conn:
+        conn.execute("DELETE FROM game_state WHERE key = 'backup_made_at'")
+    _prune_safety_copies(live_path)
+    return safety
