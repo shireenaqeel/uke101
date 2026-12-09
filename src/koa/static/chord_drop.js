@@ -433,18 +433,42 @@
     ctx.closePath();
   }
 
+  // Scenes bought in the Koala's Den. ink/sub = text colours that read on that sky.
+  const SCENES = {
+    scene_meadow: { sky: ["#E6EDF3", "#F3EBDD", "#E9DCC4"], hills: "rgba(143,166,140,.35)", ink: "#3E5C78", sub: "#857b6c" },
+    scene_beach: { sky: ["#F7C59F", "#F4A988", "#EBD3A2"], hills: "rgba(94,143,184,.45)", ink: "#7A3E2E", sub: "#8E5A44", sun: "#FCE38A" },
+    scene_campfire: { sky: ["#2B3350", "#46406A", "#5C4A3A"], hills: "rgba(30,34,52,.7)", ink: "#F8E7C8", sub: "#D9C6A5", stars: 30, glow: "rgba(242,153,74,.35)" },
+    scene_stars: { sky: ["#141B33", "#26305A", "#3A3F6E"], hills: "rgba(14,18,36,.75)", ink: "#EAF0FF", sub: "#B9C3E6", stars: 90, moon: true },
+  };
+  function scene() { return SCENES[(cfg && cfg.skin && cfg.skin.scene) || "scene_meadow"] || SCENES.scene_meadow; }
+
   function drawBackground() {
+    const sc = scene();
     const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, "#E6EDF3");
-    g.addColorStop(0.65, "#F3EBDD");
-    g.addColorStop(1, "#E9DCC4");
+    g.addColorStop(0, sc.sky[0]);
+    g.addColorStop(0.65, sc.sky[1]);
+    g.addColorStop(1, sc.sky[2]);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
-    // distant hills
-    ctx.fillStyle = "rgba(143,166,140,.35)";
+    if (sc.stars) {
+      ctx.fillStyle = "rgba(255,255,255,.8)";
+      for (let i = 0; i < sc.stars; i++) {
+        const sx = (i * 197) % W, sy = (i * 89) % 420;  // fixed pattern, no flicker
+        ctx.fillRect(sx, sy, i % 5 === 0 ? 2 : 1, i % 5 === 0 ? 2 : 1);
+      }
+    }
+    if (sc.moon) { ctx.fillStyle = "#F4F1DE"; ctx.beginPath(); ctx.arc(470, 110, 26, 0, Math.PI * 2); ctx.fill(); }
+    if (sc.sun) { ctx.fillStyle = sc.sun; ctx.beginPath(); ctx.arc(110, 430, 46, 0, Math.PI * 2); ctx.fill(); }
+    if (sc.glow) {
+      const gl = ctx.createRadialGradient(52, H - 40, 10, 52, H - 40, 260);
+      gl.addColorStop(0, sc.glow); gl.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = gl; ctx.fillRect(0, 0, W, H);
+    }
+    // distant hills (the sea, at the beach)
+    ctx.fillStyle = sc.hills;
     ctx.beginPath();
     ctx.moveTo(0, 470);
-    for (let x = 0; x <= W; x += 20) ctx.lineTo(x, 450 + Math.sin(x / 70) * 22);
+    for (let x = 0; x <= W; x += 20) ctx.lineTo(x, 450 + Math.sin(x / 70) * (sc.sun ? 4 : 22));
     ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.fill();
     // lanes
     for (const lane of ["D", "U"]) {
@@ -563,6 +587,24 @@
     for (const ex of [-9, 9]) { ctx.beginPath(); ctx.arc(kx + ex, ky - 4, 3, 0, Math.PI * 2); ctx.fill(); }
     ctx.fillStyle = "#565A5D";
     ctx.beginPath(); ctx.ellipse(kx, ky + 7, 8, 6, 0, 0, Math.PI * 2); ctx.fill();
+    // outfit from the Koala's Den
+    const skin = (cfg && cfg.skin) || {};
+    if (skin.uke) {
+      ctx.fillStyle = skin.uke[0]; ctx.strokeStyle = skin.uke[1]; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(kx + 20, ky + 28, 12, 9, -0.25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = skin.uke[1]; ctx.fillRect(kx - 14, ky + 30, 26, 4);
+    }
+    if (skin.glasses) {
+      ctx.strokeStyle = skin.glasses === "glasses_hearts" ? "#F27B9D" : "#2E2E33";
+      ctx.fillStyle = skin.glasses === "glasses_round" ? "rgba(255,255,255,.25)" : ctx.strokeStyle;
+      ctx.lineWidth = 2;
+      for (const ex of [-9, 9]) { ctx.beginPath(); ctx.arc(kx + ex, ky - 4, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+    }
+    if (skin.hat) {
+      ctx.font = "26px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(skin.hat, kx, ky - 22);
+    }
   }
 
   function drawChordDiagram(chord, x, yy, scale, label) {
@@ -604,11 +646,11 @@
     ctx.fillStyle = "#CDA349";
     roundRect(20, 18, (W - 40) * Math.max(0, Math.min(1, now / chart.duration)), 8, 4); ctx.fill();
     ctx.textAlign = "left";
-    ctx.fillStyle = "#3E5C78";
+    ctx.fillStyle = scene().ink;
     ctx.font = "bold 22px Fraunces, Georgia, serif";
     ctx.fillText(G ? String(G.score) : "0", 20, 54);
     ctx.font = "bold 13px Nunito, sans-serif";
-    ctx.fillStyle = "#857b6c";
+    ctx.fillStyle = scene().sub;
     const acc = G && G.judged ? Math.round(100 * G.hits / G.judged) + "%" : "–";
     ctx.fillText("combo " + (G ? G.combo : 0) + "  ·  " + acc, 20, 72);
     // current + next chord diagrams on the right
@@ -623,10 +665,12 @@
     // count-in
     if (G && now < chart.count_in && now > -0.2) {
       const left = Math.ceil((chart.count_in - now) / chart.beat);
-      ctx.fillStyle = "rgba(62,92,120,.85)";
+      ctx.fillStyle = scene().ink;
+      ctx.globalAlpha = 0.85;
       ctx.font = "bold 84px Fraunces, Georgia, serif";
       ctx.textAlign = "center";
       ctx.fillText(String(Math.min(left, chart.beats_per_bar * 2)), (LANE_X.D + LANE_X.U) / 2, 300);
+      ctx.globalAlpha = 1;
     }
     // judgement flash
     if (G && G.flash && G.flash.life > 0) {
@@ -644,7 +688,7 @@
       roundRect(20, 84, 90, 8, 4); ctx.fill();
       ctx.fillStyle = G.heardFlash > 0.3 ? "#5E9E6E" : "#4E6E8E";
       roundRect(20, 84, Math.min(90, G.level * 600), 8, 4); ctx.fill();
-      ctx.fillStyle = "#857b6c";
+      ctx.fillStyle = scene().sub;
       ctx.font = "11px Nunito, sans-serif";
       ctx.textAlign = "left";
       ctx.fillText("🎤 listening", 20, 106);

@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 from nicegui import ui
 
-from koa import db, drop
+from koa import db, drop, shop, stars
 from koa.data.chords import CHORDS_BY_ID, get_chord
 from koa.data.drills import DRILLS
 from koa.data.songs import SONGS, SONGS_BY_ID
@@ -157,6 +157,7 @@ def build_drop(song: str | None = None, loop: str | None = None, difficulty: str
             "frets": {c: CHORDS_BY_ID[c]["frets"] for c in chords if c in CHORDS_BY_ID},
             "mode": state["mode"],
             "metronome": state["metronome"],
+            "skin": _skin(),
         }
         ui.run_javascript(f"window.ukoDrop && ukoDrop.load({json.dumps(cfg)})")
 
@@ -291,6 +292,18 @@ def record_round(chart: dict, taps: list, mode: str, checks: dict) -> dict:
     return {"result": result, "award": _award()}
 
 
+def _skin() -> dict:
+    """The koala's outfit and scene from the Koala's Den, for the canvas."""
+    outfit = shop.outfit()
+    return {"scene": outfit.get("scene"), "uke": shop.UKE_COLOURS.get(outfit.get("uke")),
+            "hat": _CANVAS_HATS.get(outfit.get("hat")), "glasses": outfit.get("glasses")}
+
+
+# The canvas koala is tiny, so hats are drawn as emoji.
+_CANVAS_HATS = {"hat_beanie": "🧢", "hat_party": "🎉", "hat_flowers": "🌸", "hat_straw": "👒",
+                "hat_headphones": "🎧", "hat_crown": "👑"}
+
+
 def _award() -> dict:
     from koa import gamification
 
@@ -313,6 +326,13 @@ def _results_card(result: dict, mode: str, checks: dict, chart: dict) -> None:
             ui.label(f"🎤 Chords that sounded right: {right}/{len(checks)}").classes("font-semibold")
             if wrong:
                 ui.label("Check these shapes: " + ", ".join(wrong)).classes("text-sm text-gray-500")
+        if chart["id"].startswith("song:"):
+            item = chart["id"]
+            n = stars.current_board().get(item, 0)
+            hint, _ = stars.next_step(item, n)
+            ui.label(f"{stars.stars_text(n)}").classes("text-3xl koa-stars mt-1")
+            ui.label(("Next ★: " + hint) if n < 3 else "All three stars on this song!").classes(
+                "text-sm text-gray-500")
         tip = _tip(result, mode, chart)
         if tip:
             ui.label(f"🐨 {tip}").classes("text-sm mt-1")

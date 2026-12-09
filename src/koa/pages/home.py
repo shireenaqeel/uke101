@@ -1,8 +1,9 @@
 from nicegui import ui
 
-from koa import db, gamification, lessons
+from koa import db, gamification, lessons, quests, stars
 from koa.ml import adaptive
-from koa.pages.common import page_header
+from koa.pages import fx
+from koa.pages.common import page_header, refresh_hud
 from koa.pages.mascot import koala_svg
 
 # (title, subtitle, emoji, path, gradient) — muted, cozy beige/blue tones
@@ -19,6 +20,7 @@ _TILES = [
     ("Compose", "Write your own", "✍️", "/composer", "linear-gradient(135deg,#C08C6A,#D2A57C)"),
     ("Notation", "Read the dots", "🎼", "/notation", "linear-gradient(135deg,#8E8272,#A2937E)"),
     ("Dashboard", "Your progress", "🏆", "/dashboard", "linear-gradient(135deg,#C9A349,#D9B36A)"),
+    ("Koala's Den", "Shop, stars, trophies", "🐨", "/den", "linear-gradient(135deg,#8E7CA8,#A893B8)"),
 ]
 
 
@@ -58,8 +60,10 @@ def build_home() -> None:
             with ui.row().classes("w-full items-center justify-between flex-wrap gap-3"):
                 with ui.column().classes("gap-0"):
                     ui.label(f"Level {level['level']}").classes("text-3xl font-bold")
-                    ui.label(f"{level['total_xp']} XP").classes("text-sm text-gray-500")
+                    ui.label(f"{level['title']} · {level['total_xp']} XP").classes("text-sm text-gray-500")
                 ui.label(f"🔥 {streak}-day streak").classes("text-xl font-semibold")
+                ui.label(f"🍃 {db.get_leaves()}").classes("text-xl font-semibold")
+                ui.label(f"★ {sum(stars.current_board().values())}").classes("text-xl font-semibold koa-stars")
                 ui.label(f"🏅 {len(earned)}/{len(gamification.BADGES)} badges").classes(
                     "text-xl font-semibold"
                 )
@@ -69,6 +73,9 @@ def build_home() -> None:
             ui.label(
                 f"{level['into_level']} / {level['next_level_xp']} XP to level {level['level'] + 1}"
             ).classes("text-xs text-gray-400")
+
+        # Daily quests -------------------------------------------------------
+        quest_board()
 
         # Today's lesson ------------------------------------------------------
         _todays_lesson()
@@ -133,3 +140,52 @@ def _todays_lesson() -> None:
             "Continue ▶" if ticked else "Start today's lesson ▶",
             on_click=lambda: ui.navigate.to("/journey"),
         ).props("unelevated size=lg")
+
+
+@ui.refreshable
+def quest_board() -> None:
+    """📜 Today's three quests with claim buttons, and the daily chest."""
+    status = quests.status()
+    with ui.card().classes("w-full max-w-3xl gap-3 p-5"):
+        with ui.row().classes("w-full items-baseline justify-between"):
+            ui.label("📜 Daily quests").classes("text-xl font-bold")
+            ui.label(f"{status['claimed']}/{len(status['quests'])} claimed · new quests every day").classes(
+                "text-sm text-gray-500")
+        for q in status["quests"]:
+            with ui.card().classes("w-full p-3 gap-1 " + ("quest-done" if q["done"] else "")).props("flat bordered"):
+                with ui.row().classes("w-full items-center no-wrap gap-3"):
+                    ui.label(q["icon"]).classes("text-3xl")
+                    with ui.column().classes("gap-0 grow"):
+                        ui.label(q["title"]).classes("font-semibold text-lg")
+                        ui.label(q["desc"]).classes("text-sm text-gray-500")
+                        if not q["done"] and q["progress"] > 0:
+                            ui.linear_progress(value=q["progress"], show_value=False).props(
+                                "rounded size=6px color=accent").classes("mt-1")
+                            ui.label(q["progress_text"]).classes("text-xs text-gray-400")
+                    if q["claimed"]:
+                        ui.label("✓ Claimed").classes("text-positive font-semibold")
+                    elif q["done"]:
+                        ui.button(f"Claim +{quests.QUEST_LEAVES} 🍃", on_click=lambda i=q["id"]: _claim(i)).props(
+                            "unelevated color=positive")
+                    else:
+                        ui.button("Go ▶", on_click=lambda link=q["link"]: ui.navigate.to(link)).props("outline")
+        if status["chest_ready"]:
+            ui.button("🎁 Open today's chest", on_click=_open_chest).props("unelevated size=lg color=accent").classes(
+                "self-center chest-pop")
+        elif status["chest_opened"]:
+            ui.label("🎁 Chest opened — see you tomorrow for new quests!").classes("self-center text-gray-500")
+        else:
+            ui.label("Claim all three to open a 🎁 treasure chest.").classes("self-center text-sm text-gray-400")
+
+
+def _claim(quest_id: str) -> None:
+    fx.celebrate(quests.claim(quest_id))
+    quest_board.refresh()
+    refresh_hud()
+
+
+def _open_chest() -> None:
+    reward = quests.open_chest()
+    if reward:
+        fx.chest_dialog(reward)
+    quest_board.refresh()

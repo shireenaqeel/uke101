@@ -2,12 +2,13 @@ from pathlib import Path
 
 from nicegui import app, ui
 
-from koa import db
+from koa import db, shop
 from koa.pages.arcade import build_arcade
 from koa.pages.coach import build_coach
 from koa.pages.composer import build_composer
 from koa.pages.drop import build_drop
 from koa.pages.dashboard import build_dashboard
+from koa.pages.den import build_den
 from koa.pages.home import build_home
 from koa.pages.journey import build_journey, build_plans
 from koa.pages.library import build_library
@@ -17,8 +18,8 @@ from koa.pages.songs import build_song_list, build_song_player
 from koa.pages.strumming import build_strumming
 from koa.pages.switching import build_switching
 
-app.add_static_files("/static", Path(__file__).resolve().parent / "static")
 
+app.add_static_files("/static", Path(__file__).resolve().parent / "static")
 
 
 @ui.page("/")
@@ -74,6 +75,11 @@ def chord_drop(
     build_drop(song, loop, difficulty, bpm, mode)
 
 
+@ui.page("/den")
+def koala_den() -> None:
+    build_den()
+
+
 @ui.page("/songs")
 def songs() -> None:
     build_song_list()
@@ -111,6 +117,7 @@ def dashboard() -> None:
 
 def main() -> None:
     db.init_db()
+    shop.back_pay()
     # Train the chord recogniser up front (including the learner's calibration
     # recordings, if any) so the first mic check isn't slow.
     from koa.ml import ear_profile

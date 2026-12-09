@@ -9,7 +9,7 @@ scikit-learn for the chord classifier) under `src/koa/ml/`.
 |---|---|---|---|
 | Tempo / accuracy model | `ml/tempo.py` | Strum Arcade and Chord Drop rounds (tempo, hits, notes) | Choosing lesson tempos, Chord Drop "sweet-spot" tempo |
 | Switch learning curve | `ml/learning_curve.py` | Switching drill sessions | Personal switch targets, progress forecasts |
-| Memory model (HLR) | `ml/memory.py` | Practice event log | Coach's pick review, memory strength |
+| Memory model (HLR) | `ml/memory.py` | Practice event log | Coach's pick review, memory strength, the daily "focus" quest |
 | Chord recogniser | `ml/recognition.py` | Synthetic chords + the learner's calibration takes | Ear Trainer, mic-checked Journey tasks |
 
 `ml/personal.py` connects these models to the Journey. `ml/adaptive.py` (the

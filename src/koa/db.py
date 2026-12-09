@@ -176,6 +176,39 @@ def init_db() -> None:
             )
             """
         )
+        # Game layer: 🍃 leaves ledger, owned items, small key/value state
+        # (equipped outfit, streak freezes), each day's quests, stars celebrated.
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS leaf_events (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                source     TEXT NOT NULL,
+                amount     INTEGER NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS inventory (
+                item_id     TEXT PRIMARY KEY,
+                acquired_at TEXT NOT NULL DEFAULT (datetime('now'))
+            )
+            """
+        )
+        conn.execute("CREATE TABLE IF NOT EXISTS game_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        conn.execute("CREATE TABLE IF NOT EXISTS daily_quests (day TEXT PRIMARY KEY, data TEXT NOT NULL)")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS quest_claims (
+                day        TEXT NOT NULL,
+                quest_id   TEXT NOT NULL,
+                claimed_at TEXT NOT NULL DEFAULT (datetime('now')),
+                PRIMARY KEY (day, quest_id)
+            )
+            """
+        )
+        conn.execute("CREATE TABLE IF NOT EXISTS star_awards (item TEXT PRIMARY KEY, stars INTEGER NOT NULL)")
 
 
 def _add_missing_columns(conn: sqlite3.Connection, table: str, columns: dict[str, str]) -> None:
@@ -588,3 +621,81 @@ def get_drop_sessions() -> list[dict]:
         ).fetchall()
         return [dict(row) for row in rows]
 
+
+# --------------------------------------------------------------------------- #
+# Game layer
+# --------------------------------------------------------------------------- #
+def add_leaves(source: str, amount: int) -> None:
+    with _connect() as conn:
+        conn.execute("INSERT INTO leaf_events (source, amount) VALUES (?, ?)", (source, int(amount)))
+
+
+def get_leaves() -> int:
+    with _connect() as conn:
+        return conn.execute("SELECT COALESCE(SUM(amount), 0) AS t FROM leaf_events").fetchone()["t"]
+
+
+def add_item(item_id: str) -> None:
+    with _connect() as conn:
+        conn.execute("INSERT OR IGNORE INTO inventory (item_id) VALUES (?)", (item_id,))
+
+
+def get_items() -> set[str]:
+    with _connect() as conn:
+        return {row["item_id"] for row in conn.execute("SELECT item_id FROM inventory")}
+
+
+def get_state(key: str, default=None):
+    with _connect() as conn:
+        row = conn.execute("SELECT value FROM game_state WHERE key = ?", (key,)).fetchone()
+        return json.loads(row["value"]) if row else default
+
+
+def set_state(key: str, value) -> None:
+    with _connect() as conn:
+        conn.execute("INSERT OR REPLACE INTO game_state (key, value) VALUES (?, ?)",
+                     (key, json.dumps(value)))
+
+
+def get_daily_quests(day: str) -> list[dict] | None:
+    with _connect() as conn:
+        row = conn.execute("SELECT data FROM daily_quests WHERE day = ?", (day,)).fetchone()
+        return json.loads(row["data"]) if row else None
+
+
+def save_daily_quests(day: str, quests: list[dict]) -> None:
+    with _connect() as conn:
+        conn.execute("INSERT OR IGNORE INTO daily_quests (day, data) VALUES (?, ?)",
+                     (day, json.dumps(quests)))
+
+
+def claim_quest(day: str, quest_id: str) -> bool:
+    """Record a claim; False if it was already claimed (so rewards never pay twice)."""
+    with _connect() as conn:
+        cur = conn.execute("INSERT OR IGNORE INTO quest_claims (day, quest_id) VALUES (?, ?)",
+                           (day, quest_id))
+        return cur.rowcount == 1
+
+
+def get_quest_claims(day: str) -> set[str]:
+    with _connect() as conn:
+        rows = conn.execute("SELECT quest_id FROM quest_claims WHERE day = ?", (day,)).fetchall()
+        return {row["quest_id"] for row in rows}
+
+
+def get_star_awards() -> dict[str, int]:
+    with _connect() as conn:
+        return {row["item"]: row["stars"] for row in conn.execute("SELECT item, stars FROM star_awards")}
+
+
+def set_star_awards(stars: dict[str, int]) -> None:
+    with _connect() as conn:
+        conn.executemany("INSERT OR REPLACE INTO star_awards (item, stars) VALUES (?, ?)",
+                         list(stars.items()))
+
+
+def get_xp_events_since(since_utc: str) -> list[dict]:
+    with _connect() as conn:
+        rows = conn.execute("SELECT source, amount, created_at FROM xp_events WHERE created_at >= ?",
+                            (since_utc,)).fetchall()
+        return [dict(row) for row in rows]

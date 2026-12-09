@@ -1,4 +1,4 @@
-"""XP, levels, streaks and badges.
+"""XP, levels, ranks, streaks, badges — and the 🍃 / ⭐ / 📜 rewards around them.
 
 Sits on top of the progress data the rest of the app already stores. The math
 (levels, streak transitions, badge rules) is pure and testable; only
@@ -22,7 +22,37 @@ XP = {
     "lesson_day": 40,
     "plan_finished": 200,
     "drop_game": 25,
+    "quest": 20,
 }
+
+# 🍃 leaves on top of XP (spent in the Koala's Den shop).
+LEAVES_PER_XP = 1 / 5
+LEVEL_UP_LEAVES = 25
+BADGE_LEAVES = 15
+STAR_LEAVES = 5
+
+# Rank titles shown next to your level.
+RANKS = [
+    (1, "Gum-Leaf Sprout"),
+    (3, "Bedroom Strummer"),
+    (5, "Campfire Hero"),
+    (8, "Busker"),
+    (12, "Open-Mic Regular"),
+    (16, "Festival Act"),
+    (20, "Ukulele Legend"),
+]
+
+
+def rank_title(level: int) -> str:
+    return [title for at, title in RANKS if level >= at][-1]
+
+
+def next_rank(level: int) -> tuple[int, str] | None:
+    return next(((at, title) for at, title in RANKS if at > level), None)
+
+
+def leaves_for_xp(xp: int) -> int:
+    return max(1, round(xp * LEAVES_PER_XP)) if xp > 0 else 0
 
 
 def level_info(xp: int) -> dict:
@@ -37,6 +67,7 @@ def level_info(xp: int) -> dict:
         level += 1
     return {
         "level": level,
+        "title": rank_title(level),
         "into_level": xp - floor,
         "next_level_xp": level * 100,
         "total_xp": xp,
@@ -54,13 +85,37 @@ def next_streak(last_date: str | None, today: str, current: int) -> int:
     return 1  # a gap (or clock going backwards) resets the streak
 
 
-def record_activity(source: str, xp: int | None = None) -> None:
-    """Award XP for a practice action and keep the daily streak up to date."""
+def advance_streak(last_date: str | None, today: str, current: int, freezes: int) -> tuple[int, int]:
+    """Like ``next_streak``, but 🧊 streak freezes can cover missed days.
+
+    Returns (new streak, freezes used). Freezes are only spent if there are
+    enough to cover *every* missed day; otherwise the streak resets and the
+    freezes are kept for next time.
+    """
+    if last_date is not None and current > 0:
+        missed = (date.fromisoformat(today) - date.fromisoformat(last_date)).days - 1
+        if 1 <= missed <= freezes:
+            return current + 1, missed
+    return next_streak(last_date, today, current), 0
+
+
+def record_activity(source: str, xp: int | None = None) -> int:
+    """Award XP for a practice action and keep the daily streak up to date.
+
+    Returns how many streak freezes were used to keep the streak alive.
+    """
+    from koa import shop
+
     amount = XP.get(source, 0) if xp is None else xp
     db.add_xp(source, amount)
     today = date.today().isoformat()
     streak = db.get_streak()
-    db.set_streak(next_streak(streak["last_date"], today, streak["current"]), today)
+    held = shop.freezes()
+    current, used = advance_streak(streak["last_date"], today, streak["current"], held)
+    if used:
+        shop.set_freezes(held - used)
+    db.set_streak(current, today)
+    return used
 
 
 def award(source: str, xp: int | None = None) -> dict:
@@ -70,10 +125,12 @@ def award(source: str, xp: int | None = None) -> dict:
     any badges that became newly earned. Call *after* the underlying progress
     (score, completion, etc.) has been written so badge checks see it.
     """
+    from koa import quests, stars
+
     amount = XP.get(source, 0) if xp is None else xp
     before_level = level_info(db.get_total_xp())["level"]
 
-    record_activity(source, xp)
+    freezes_used = record_activity(source, xp)
 
     after_level = level_info(db.get_total_xp())["level"]
     # Badges newly earned = currently-earned minus any already celebrated. This is
@@ -81,11 +138,32 @@ def award(source: str, xp: int | None = None) -> dict:
     new_ids = earned_badge_ids(build_snapshot()) - db.get_awarded_badges()
     if new_ids:
         db.add_awarded_badges(new_ids)
+    # Same idea for stars: celebrate (and pay for) each star once.
+    board = stars.current_board()
+    celebrated = db.get_star_awards()
+    fresh = stars.new_stars(board, celebrated)
+    if fresh:
+        db.set_star_awards(fresh)
+    gained_stars = sum(n - celebrated.get(item, 0) for item, n in fresh.items())
+
+    leveled = after_level > before_level
+    leaves = 0 if source == "quest" else leaves_for_xp(amount)  # quests pay their own leaves
+    leaves += LEVEL_UP_LEAVES * (after_level - before_level) + BADGE_LEAVES * len(new_ids)
+    leaves += STAR_LEAVES * gained_stars
+    if leaves:
+        db.add_leaves(source, leaves)
     return {
         "xp": amount,
-        "leveled_up": after_level > before_level,
+        "leaves": leaves,
+        "leveled_up": leveled,
         "level": after_level,
+        "title": rank_title(after_level),
+        "new_rank": leveled and rank_title(after_level) != rank_title(before_level),
         "new_badges": [b for b in BADGES if b["id"] in new_ids],
+        "new_stars": [{"item": item, "name": stars.label(item), "stars": n}
+                      for item, n in sorted(fresh.items(), key=lambda kv: -kv[1])],
+        "freezes_used": freezes_used,
+        "quests_done": quests.newly_done(),
     }
 
 

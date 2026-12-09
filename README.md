@@ -19,6 +19,7 @@ src/koa/
   lessons.py    # lesson-plan builder (30/45-day courses, song quests) + plan progress
   data/         # content layer: chords, strumming patterns, songs, curriculum (data, not UI)
   drop.py       # Chord Drop charts + server-side scoring
+  gamification.py, stars.py, quests.py, shop.py  # game layer: XP/ranks, ★, 📜, 🍃 + Koala's Den
   static/       # chord_drop.js — the canvas game (runs in the browser)
   audio/        # pluck/metronome synthesis
   ml/           # personal models (tempo, learning curve, memory/HLR, chord recogniser) + glue
@@ -71,9 +72,16 @@ pytest
 - **Song Mode** — play a real song end to end: lyrics and chord changes scroll in time with the tempo, the current line is highlighted, and the current chord's diagram shows on the side. Ships public-domain songs with full lyrics plus copyrighted starters as chord-chart-only (progression + link out, no verbatim lyrics). Completed songs are tracked.
 - **Song Composer** — build a chord progression (add/reorder/remove), add optional lyrics in a ChordPro-style format (`[C]Twinkle [F]little`), preview it, and save. Composed songs are stored and play back in the same Song Mode player as curated ones, listed as "My songs", and can be deleted or exported as a text chord chart.
 - **Notation Reading Track** — an optional skill track with three progressive sub-tracks (rhythm durations → treble-staff notes → 4-line ukulele tab), each a short multiple-choice drill session with SVG-rendered prompts, instant feedback, and per-track level progress. Kept separate from the chord/song path.
-- **Gamification** — every practice action awards XP; XP drives levels, a daily practice streak, and unlockable badges (chords learned, switch/arcade milestones, songs, composing, notation, streaks). Surfaced at the top of the dashboard.
+- **Gamification** — every practice action awards XP; XP drives levels with rank titles (Gum-Leaf Sprout → Ukulele Legend), a daily practice streak, and unlockable badges (chords learned, switch/arcade milestones, songs, streaks, Journey and Chord Drop). Rewards come with toasts, confetti and a short chime.
+- **The game layer** — the whole app plays as one game:
+  - **🍃 Leaves**, a currency earned with every bit of XP and as bonuses for levelling up, badges, stars and quests.
+  - **★ Mastery stars**: up to three per song, strum pattern and chord, with a "next star" hint on each (e.g. "90% at full tempo, or 85% on your real uke"). Stars appear on song cards and Chord Drop results.
+  - **📜 Daily quests**: three a day. One comes from the memory model (whatever you're forgetting), one rotates through the app's games, and one is a stretch goal (today's Journey day, or an XP target). Claim them on Home for leaves, and claim all three to open a 🎁 treasure chest.
+  - **🐨 Koala's Den** (`/den`): spend leaves on hats, glasses, ukulele colours and Chord Drop scenes. Some are locked behind levels, badges or stars. Your koala wears its outfit everywhere, including inside Chord Drop.
+  - **🧊 Streak freezes** cover a missed day automatically.
+  - Header chips show level, streak, quests, leaves and stars, and update live.
 - **Progress Dashboard** — level/XP/streak and badges, chords learned, best switch speeds per drill, arcade high scores, songs completed, notation levels, and available patterns, all populated from real stored data.
 - **Coach (adaptive)** — a rule-based recommender (`koa.ml.adaptive`) over your progress: the next chord that unlocks the most songs, your weakest switch drills (deep-linked into the trainer), songs you can play now, and songs one chord away.
 - **Ear Trainer (mic ML)** — play a chord on a real ukulele and the app listens: the browser records a short clip, the server extracts a 12-bin chroma feature (pure numpy FFT), and a classifier trained on synthetic chroma from the app's own synth predicts the chord and compares it to your target. Uses scikit-learn when available, with a numpy nearest-centroid fallback.
 
-**All 13 phases complete.** 184 tests passing (including simulated-user checks of the Journey and its ML features, and the Chord Drop browser helpers via Node). Full plan and status in [`docs/build-plan.md`](docs/build-plan.md).
+**All 14 phases complete.** 206 tests passing (including simulated-user checks of the Journey and its ML features, and the Chord Drop browser helpers via Node). Full plan and status in [`docs/build-plan.md`](docs/build-plan.md).

@@ -20,6 +20,7 @@ Each phase is a shippable checkpoint. We confirm a phase works before starting t
 | 11 | Journey: 30/45-day lesson plans, song quests, 2D world map | ✅ done |
 | 12 | Smart Journey: personal tempo / learning-curve / memory models, personalised ear model, auto-checked tasks | ✅ done |
 | 13 | Chord Drop: falling-chords game (tap or real-ukulele mic input), Journey boss levels | ✅ done |
+| 14 | Game layer: 🍃 leaves, ★ mastery stars, 📜 daily quests + chest, Koala's Den shop/wardrobe, rank titles, streak freezes | ✅ done |
 
 **MVP = Phases 1–3** (Definition of Done in the project spec, Section 8) — ✅ **complete**. Phases 4–10 make it "the full thing." Phase 11 turns the toolbox into a guided daily course.
 
@@ -39,6 +40,16 @@ Each phase is a shippable checkpoint. We confirm a phase works before starting t
 - After each chord change, ~0.8 s of audio is sent to the server and classified by the personalised recogniser, giving a ✓/✗ per chord.
 - Calibration takes the median timing error over 8 clicks and stores it per input mode in the browser.
 - Verified end to end in headless Chrome: a scripted tap round, and a mic round fed a synthetic strum recording through Chrome's fake microphone (48/48 strums, 8/8 chords). Not yet tried with a real ukulele and microphone.
+
+## Phase 14 notes — game layer
+
+- **One reward funnel.** Everything still goes through `gamification.award`, which now also works out leaves, newly earned stars, freezes used and newly finished quests. Every page that already awarded XP gets the whole game layer with no extra code.
+- **Stars and badges are derived, not stored.** `stars.star_board` computes stars from progress that's already saved. A small `star_awards` table only records what has been celebrated, so each star pays out once.
+- **Quests are saved for the day.** They're generated once (seeded by the date) and stored, because finishing the memory-model focus item would otherwise swap it for a new one mid-day. Completion is checked against today's activity (local midnight, converted to the UTC timestamps SQLite stores). XP from quests themselves doesn't count towards the XP quest.
+- **The economy.** 1 🍃 per 5 XP, plus 25 for a level-up, 15 per badge, 5 per star, 10 per quest and 20–40 for the chest. A full day of practice earns about 60–90 🍃, so the catalogue (about 1,800 🍃) lasts a few weeks of a plan. Players who started before leaves existed get a one-time back-payment for their XP.
+- **Streak freezes** are spent only if they cover *every* missed day; otherwise the streak resets and the freezes are kept.
+- **Outfits** are drawn in the mascot SVG, so every koala in the app wears them. The Chord Drop canvas draws the scene and ukulele colour, with the hat as an emoji because the canvas koala is tiny. Dark scenes switch the canvas text colours.
+- Verified in headless Chrome: the quest board, claiming a quest, buying and wearing items, the Stars tab, and Chord Drop in the campfire scene. The header chips update live.
 
 ## Reuse contracts (decided up front to avoid duplication)
 

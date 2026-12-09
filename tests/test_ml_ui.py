@@ -95,3 +95,18 @@ async def test_chord_drop_page_renders_with_song_from_link(db):
         await user.should_see("No score on this chart yet")
         await user.open("/song/riptide")
         await user.should_see("Play in Chord Drop")
+
+
+@pytest.mark.anyio
+async def test_koala_den_shop_and_home_quests(db):
+    db.add_leaves("test", 100)
+    async with user_simulation(main_file=MAIN) as user:
+        await user.open("/den")
+        await user.should_see("Koala's Den")
+        await user.should_see("🍃 100 leaves")
+        await user.should_see("🔒 Earn the Chord Master badge")
+        user.find(content="40 🍃").click()  # the 40-leaf items (beanie, specs, freeze)
+        await user.should_see("is yours!")
+        await user.open("/")
+        await user.should_see("📜 Daily quests")
+        await user.should_see("Claim all three to open a 🎁 treasure chest.")

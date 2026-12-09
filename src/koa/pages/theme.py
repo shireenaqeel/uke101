@@ -58,6 +58,13 @@ h1, h2, h3, .text-2xl, .text-3xl, .text-4xl, .text-5xl, .text-6xl {
 
 .koala-bob { animation: koala-bob 3.4s ease-in-out infinite; filter: drop-shadow(0 8px 12px rgba(78,110,142,.18)); }
 @keyframes koala-bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+
+.koa-hud-link { text-decoration: none; }
+.koa-hud-link:hover .koa-hud { filter: brightness(1.08); }
+.chest-pop { animation: chest-pop .7s cubic-bezier(.3,1.6,.5,1) both; }
+@keyframes chest-pop { 0% { transform: scale(.2) rotate(-20deg); opacity: 0; } 100% { transform: scale(1) rotate(0); opacity: 1; } }
+.quest-done { border-color: rgba(94,158,110,.55) !important; background: #F4FAF3 !important; }
+.koa-stars { color: #CDA349; letter-spacing: 1px; }
 """
 
 

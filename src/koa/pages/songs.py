@@ -3,7 +3,7 @@ from html import escape
 
 from nicegui import ui
 
-from koa import db, songbook
+from koa import db, songbook, stars
 from koa.pages import fx
 from koa.data.chords import get_chord
 from koa.data.songs import cumulative_times, primary_line_chords
@@ -34,6 +34,7 @@ def _lyric_html(line: dict) -> str:
 def build_song_list() -> None:
     page_header("/songs")
     completed = db.get_completed_songs()
+    board = stars.current_board()
 
     with ui.column().classes("w-full max-w-5xl mx-auto items-center gap-4 p-6"):
         with ui.row().classes("w-full max-w-5xl items-center justify-between"):
@@ -59,7 +60,12 @@ def build_song_list() -> None:
                     if not song["lyrics_included"]:
                         ui.label("Chord chart only").classes("text-xs text-gray-400")
                     with ui.row().classes("w-full items-center justify-between"):
-                        if song["id"] in completed:
+                        n = board.get("song:" + song["id"])
+                        if n is not None:
+                            hint, _ = stars.next_step("song:" + song["id"], n)
+                            ui.label(stars.stars_text(n)).classes("text-lg koa-stars").tooltip(
+                                ("Next ★: " if n < 3 else "") + hint)
+                        elif song["id"] in completed:
                             ui.label("✓ completed").classes("text-xs text-green-600")
                         else:
                             ui.space()
